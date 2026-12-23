@@ -29,4 +29,11 @@ class GroceryLedgerApplication : Application() {
             "update-cache-cleanup",
         ).apply { isDaemon = true }.start()
     }
+
+    override fun onTerminate() {
+        if (::container.isInitialized) {
+            container.close()
+        }
+        super.onTerminate()
+    }
 }

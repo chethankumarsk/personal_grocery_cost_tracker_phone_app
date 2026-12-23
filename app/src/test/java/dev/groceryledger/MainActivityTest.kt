@@ -36,13 +36,15 @@ class MainActivityTest {
 
     @Test
     fun activityLaunchesWithoutCrashing() {
-        val activity = Robolectric.buildActivity(MainActivity::class.java)
-            .setup()
-            .get()
-
-        shadowOf(Looper.getMainLooper()).idle()
-
-        assertNotNull(activity)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNotNull(activity)
+        } finally {
+            controller.pause().stop().destroy()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
     }
 
     @Test

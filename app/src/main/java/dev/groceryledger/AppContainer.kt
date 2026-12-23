@@ -91,4 +91,8 @@ class AppContainer(context: Context) {
     val billMediaPreprocessor: BillMediaPreprocessor = BillMediaPreprocessor(appContext)
 
     val billScanner: BillScanner = GeminiBillScanner(keyProvider = { geminiKeyStore.readKey() })
+
+    internal fun close() {
+        database.close()
+    }
 }
