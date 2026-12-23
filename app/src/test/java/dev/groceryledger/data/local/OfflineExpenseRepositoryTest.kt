@@ -11,6 +11,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -368,5 +369,113 @@ class OfflineExpenseRepositoryTest {
 
         assertEquals(null, oil.quantityMilli)
         assertEquals(null, oil.unit)
+    }
+
+    @Test
+    fun addAndImportCanonicalizeCategoryCaseInsensitively() = runBlocking {
+        assertTrue(repository.addCategory("Dairy"))
+        val milk = repository.add("Milk", 6_000, date, category = "dairy")
+        assertEquals("Dairy", milk.category)
+
+        val uid = UUID.randomUUID().toString()
+        val imported = repository.importAll(
+            listOf(
+                Expense(
+                    id = 0,
+                    uid = uid,
+                    name = "Curd",
+                    amountPaise = 4_000,
+                    date = date,
+                    createdAt = 10,
+                    updatedAt = 10,
+                    category = "DAIRY",
+                ),
+            ),
+        )
+        assertEquals(1, imported)
+        val curd = repository.observeEntries(date).first().single { it.name == "Curd" }
+        assertEquals("Dairy", curd.category)
+        assertEquals(listOf("Dairy"), repository.observeCategories().first())
+    }
+
+    @Test
+    fun importAllAndRestoreAreIdempotentOnDuplicateUids() = runBlocking {
+        val existingUid = UUID.randomUUID().toString()
+        val newUid = UUID.randomUUID().toString()
+        val first = Expense(
+            id = 0,
+            uid = existingUid,
+            name = "Milk",
+            amountPaise = 6_000,
+            date = date,
+            createdAt = 1,
+            updatedAt = 1,
+        )
+        assertEquals(1, repository.importAll(listOf(first)))
+
+        val second = first.copy(uid = newUid, name = "Bread", amountPaise = 4_000, createdAt = 2)
+        assertEquals(1, repository.importAll(listOf(first, second)))
+        assertEquals(0, repository.importAll(listOf(first, second)))
+        assertEquals(2, database.expenseDao().count())
+
+        // Rapid double-tap on Undo calls restore twice with the same UID.
+        val deleted = repository.observeEntries(date).first().single { it.uid == existingUid }
+        repository.delete(deleted.id)
+        repository.restore(deleted)
+        repository.restore(deleted)
+        assertEquals(2, database.expenseDao().count())
+    }
+
+    @Test
+    fun categoryRenameAndDeleteUpdateCatalogAndLatestCategoryFor() = runBlocking {
+        repository.add("Chips", 2_000, date, category = "Snacks")
+        assertEquals("Snacks", repository.latestCategoryFor("  chips  "))
+        assertNull(repository.latestCategoryFor("Unknown"))
+
+        assertTrue(repository.renameCategory("Snacks", "Munchies"))
+        assertEquals("Munchies", repository.latestCategoryFor("Chips"))
+        assertEquals(
+            "Munchies",
+            repository.observeSuggestions("ch").first().single().category,
+        )
+
+        assertTrue(repository.deleteCategory("Munchies"))
+        assertEquals(Categories.UNCATEGORIZED, repository.latestCategoryFor("Chips"))
+        assertEquals(
+            Categories.UNCATEGORIZED,
+            repository.observeCatalogItems("ch").first().single().category,
+        )
+    }
+
+    @Test
+    fun observeCatalogItemsAndRecentCarryCategoryAndQuantity() = runBlocking {
+        repository.add("Rice", 8_000, date, category = "Grains", quantityMilli = 2_000, unit = "kg")
+        repository.add("Milk", 6_000, date, category = "Dairy", quantityMilli = 1_000, unit = "L")
+
+        val all = repository.observeCatalogItems().first()
+        assertEquals(2, all.size)
+        val rice = all.single { it.name == "Rice" }
+        assertEquals("Grains", rice.category)
+        assertEquals(2_000L, rice.quantityMilli)
+        assertEquals("kg", rice.unit)
+
+        val oneChar = repository.observeCatalogItems("r").first()
+        assertEquals(listOf("Rice"), oneChar.map { it.name })
+
+        val recent = repository.observeRecentItems(limit = 5).first()
+        val recentRice = recent.single { it.name == "Rice" }
+        assertEquals(2_000L, recentRice.quantityMilli)
+        assertEquals("kg", recentRice.unit)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun addRejectsNonPositiveAmount(): Unit = runBlocking {
+        repository.add("Milk", 0L, date)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun updateRejectsNonPositiveAmount(): Unit = runBlocking {
+        val milk = repository.add("Milk", 6_000L, date)
+        repository.update(milk.id, "Milk", -100L, date)
     }
 }

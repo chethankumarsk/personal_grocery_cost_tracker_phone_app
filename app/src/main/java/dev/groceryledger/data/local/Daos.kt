@@ -110,8 +110,14 @@ interface ExpenseDao {
     @Insert
     suspend fun insert(expense: ExpenseEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(expense: ExpenseEntity): Long
+
     @Insert
     suspend fun insertAll(expenses: List<ExpenseEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(expenses: List<ExpenseEntity>): List<Long>
 
     @Update
     suspend fun update(expense: ExpenseEntity)
@@ -124,9 +130,6 @@ interface ExpenseDao {
 
     @Query("SELECT COUNT(*) FROM expenses")
     suspend fun count(): Int
-
-    @Query("UPDATE expenses SET category = :to WHERE category = :from")
-    suspend fun renameCategory(from: String, to: String)
 
     @Query("UPDATE expenses SET category = :to WHERE category = :from")
     suspend fun reassignCategory(from: String, to: String)
@@ -170,59 +173,69 @@ interface CategoryDao {
 
 @Dao
 interface ItemCatalogDao {
-    /**
-     * Autocomplete rows. The quantity and unit come from the item's latest entry (the same
-     * ordering [ExpenseDao.latestForName] uses), so the panel can show a unit price without
-     * duplicating it in the catalog table.
-     */
+    /** Autocomplete rows read directly from `item_catalog`. */
     @Query(
         """
-        SELECT ic.name AS name,
-               ic.last_price_paise AS lastPricePaise,
-               ic.last_expense_date AS lastExpenseDate,
-               ic.usage_count AS usageCount,
-               ic.last_used_at AS lastUsedAt,
-               (SELECT e.quantity_milli FROM expenses e
-                WHERE e.name_normalized = ic.name_normalized
-                ORDER BY e.expense_date DESC, e.created_at DESC, e.id DESC
-                LIMIT 1) AS quantityMilli,
-               (SELECT e.unit FROM expenses e
-                WHERE e.name_normalized = ic.name_normalized
-                ORDER BY e.expense_date DESC, e.created_at DESC, e.id DESC
-                LIMIT 1) AS unit
-        FROM item_catalog ic
-        WHERE ic.name_normalized LIKE '%' || :escapedQuery || '%' ESCAPE '\'
-        ORDER BY ic.usage_count DESC, ic.last_expense_date DESC
+        SELECT name,
+               last_price_paise AS lastPricePaise,
+               last_expense_date AS lastExpenseDate,
+               usage_count AS usageCount,
+               last_used_at AS lastUsedAt,
+               last_category AS category,
+               last_quantity_milli AS quantityMilli,
+               last_unit AS unit
+        FROM item_catalog
+        WHERE name_normalized LIKE '%' || :escapedQuery || '%' ESCAPE '\'
+        ORDER BY usage_count DESC, last_expense_date DESC
         LIMIT 500
         """,
     )
     fun observeSearch(escapedQuery: String): Flow<List<ItemSuggestionRow>>
 
-    /**
-     * Most recently used items, newest first, for the quick-add chips. The category comes
-     * from that item's latest entry, so a chip restores name, price and category without
-     * a schema change.
-     */
+    /** Catalog rows for browsing when the search query is blank. */
     @Query(
         """
-        SELECT ic.name AS name,
-               ic.last_price_paise AS lastPricePaise,
-               COALESCE(
-                   (SELECT e.category FROM expenses e
-                    WHERE e.name_normalized = ic.name_normalized
-                    ORDER BY e.expense_date DESC, e.created_at DESC, e.id DESC
-                    LIMIT 1),
-                   'Uncategorized'
-               ) AS category
-        FROM item_catalog ic
-        ORDER BY ic.last_used_at DESC, ic.last_expense_date DESC, ic.name ASC
+        SELECT name,
+               last_price_paise AS lastPricePaise,
+               last_expense_date AS lastExpenseDate,
+               usage_count AS usageCount,
+               last_used_at AS lastUsedAt,
+               last_category AS category,
+               last_quantity_milli AS quantityMilli,
+               last_unit AS unit
+        FROM item_catalog
+        ORDER BY last_used_at DESC, usage_count DESC, name ASC
+        LIMIT :limit
+        """,
+    )
+    fun observeAll(limit: Int): Flow<List<ItemSuggestionRow>>
+
+    /** Most recently used items, newest first, for the quick-add chips. */
+    @Query(
+        """
+        SELECT name,
+               last_price_paise AS lastPricePaise,
+               last_category AS category,
+               last_quantity_milli AS quantityMilli,
+               last_unit AS unit
+        FROM item_catalog
+        ORDER BY last_used_at DESC, last_expense_date DESC, name ASC
         LIMIT :limit
         """,
     )
     fun observeRecent(limit: Int): Flow<List<RecentItemRow>>
 
+    @Query("SELECT last_category FROM item_catalog WHERE name_normalized = :normalizedName LIMIT 1")
+    suspend fun findCategory(normalizedName: String): String?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: ItemCatalogEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<ItemCatalogEntity>)
+
+    @Query("UPDATE item_catalog SET last_category = :to WHERE last_category = :from")
+    suspend fun reassignCategory(from: String, to: String)
 
     @Query("DELETE FROM item_catalog WHERE name_normalized = :normalizedName")
     suspend fun delete(normalizedName: String)
@@ -244,6 +257,9 @@ interface ShoppingListDao {
 
     @Insert
     suspend fun insert(item: ShoppingItemEntity): Long
+
+    @Query("UPDATE shopping_items SET name = :name, amount_paise = :amountPaise WHERE id = :id")
+    suspend fun update(id: Long, name: String, amountPaise: Long?): Int
 
     @Query("UPDATE shopping_items SET is_checked = :checked WHERE id = :id")
     suspend fun setChecked(id: Long, checked: Boolean)

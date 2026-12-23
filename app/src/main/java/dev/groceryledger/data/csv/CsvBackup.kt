@@ -95,10 +95,6 @@ object CsvBackup {
                 continue
             }
             if (version > CURRENT_FORMAT_VERSION) throw NewerBackupException()
-            if (version < 1) {
-                errors.add(ImportRowError(record.line, ImportRowErrorReason.INVALID_VERSION))
-                continue
-            }
             // v2 carries a category column; v3 adds quantity and unit.
             if (version >= 2 && categoryIndex < 0) throw BadBackupException()
             if (version >= 3 && (quantityIndex < 0 || unitIndex < 0)) throw BadBackupException()

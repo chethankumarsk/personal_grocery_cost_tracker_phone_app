@@ -46,6 +46,7 @@ object Quantities {
         if (fraction.length > 3) return null
 
         val wholeValue = whole.ifEmpty { "0" }.toLongOrNull() ?: return null
+        if (wholeValue > MAX_MILLIS / MILLIS) return null
         val fractionMillis = fraction.padEnd(3, '0').ifEmpty { "0" }.toLongOrNull() ?: return null
         val millis = wholeValue * MILLIS + fractionMillis
         return millis.takeIf { it in 1..MAX_MILLIS }

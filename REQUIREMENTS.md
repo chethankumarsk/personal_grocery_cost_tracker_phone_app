@@ -1,22 +1,24 @@
 # Grocery Cost Tracker — Requirements
 
-- **Version:** 1.3 (shopping list and widget)
-- **Date:** 3 November 2026
-- **Status:** v1 + categories + category filter + monthly category totals + recent-item chips + per-item price history + monthly budget + unit price + shopping list + home-screen widget + manual check/in-app update implemented; physical-device QA pending
+- **Version:** 1.4 (schema v5, item search, unit-price history, editable shopping list, R8 & CI)
+- **Date:** 23 December 2026
+- **Status:** v1 + categories + category filter + clickable monthly category totals (% share) + recent-item chips + per-item price history (Total / per-unit mode + axis labels) + global item search + monthly budget + unit price + editable shopping list with autocomplete + home-screen widget + manual check/in-app update + R8 release shrinking + CI implemented; physical-device QA pending
 - **App name:** Grocery Ledger
 - **Platform:** Android, single user, offline-first, INR
 
-## 0. Implementation status (30 October 2026)
+## 0. Implementation status (23 December 2026)
 
-- v1, categories, category management, monthly category totals, and both update paths are implemented in Kotlin + Jetpack Compose with Room and DataStore.
-- JVM test suite: 120 tests covering domain logic, CSV v1–v3, Room repository behavior, category management/totals/filtering, recent-item chips, price history, budget, unit prices, update parsing/versioning, APK download verification, entry-sheet state, activity launch, settings, and add-entry/calendar UI flows.
-- Instrumentation tests (5): v1→v2 migration preserves entries, defaults them to Uncategorized, and seeds presets; the APK verifier accepts a correctly signed newer build and rejects same-version, wrong-package, and non-APK files.
-- Debug and signed release APKs build; `lintDebug` reports no errors.
-- Release package: `dev.groceryledger`; version 1.5.2 / versionCode 11; minSdk 26, compile/target SDK 36.
+- v1, categories, category management, clickable monthly category totals with percentage share, global item search, unit-price history mode, editable shopping list with autocomplete, R8 shrinking, CI, and both update paths are implemented in Kotlin + Jetpack Compose with Room (schema v5) and DataStore.
+- JVM test suite: **152 tests across 27 suites** covering domain logic (`₹1L`/`₹1Cr` compact rollover, negative formatting, quantity overflow guard), CSV v1–v3, Room repository behavior, category management/totals/filtering, recent-item chips, price history & unit-price history, budget, unit prices, shopping list & converter, widget provider, update parsing/versioning (HTTPS/host validation), release-note formatting, APK download verification/cleanup, entry-sheet state & refocus, activity launch, item search, settings/budget dialog, large-font layouts, and calendar/month-swipe/add-entry UI flows.
+- Instrumentation tests (**9**): `GroceryDatabaseMigrationTest` covers `1→2`, `2→3`, `3→4`, `4→5`, and chained `1→5` migrations (preserving entries, seeding presets, adding composite indices, backfilling catalog metadata); `ApkVerifierTest` (4) accepts a correctly signed newer build and rejects same-version, wrong-package, and non-APK files.
+- Black-box AVD automation (`grocery_ledger_avd_aehd_automation`): **10 UiAutomator tests across 3 suites** (`AppSmokeTest`, `AddEntrySheetTest`, `FeatureFlowsTest`).
+- Debug and signed release APKs build; R8 minification and resource shrinking reduce `app-release.apk` to **~1.79 MB** (down from ~7.80 MB). `lintDebug` reports **0 errors (26 warnings)**.
+- CI workflow `.github/workflows/ci.yml` runs `:app:testDebugUnitTest` and `:app:lintDebug` on push and pull requests to `main`.
+- Release package: `dev.groceryledger`; version **1.6.0 / versionCode 14**; minSdk 26, compile/target SDK 36.
 - Release keystore created outside the repository; the first real install should use the signed release APK.
 - Network is used only for the user-initiated GitHub Releases check and the update APK download the user explicitly starts.
 - LLM/developer context: `AGENTS.md`, `docs/KNOWLEDGE_GRAPH.md`, and the machine-readable `docs/knowledge-graph.json`.
-- GitHub release **v1.5.2** is the latest published release; the update checker resolves it. The 1.4.0 → 1.5.2 upgrade still needs a physical-device pass.
+- GitHub release **v1.6.0** is the latest published release; the update checker resolves it. The 1.4.0 → 1.5.2 upgrade still needs a physical-device pass.
 - Remaining: manual visual/performance QA on a physical Android phone and an end-to-end in-app update test against a published newer release.
 
 ---
@@ -82,7 +84,7 @@ Priorities use MoSCoW: **Must**, **Should**, **Could**.
 
 - **CAL-1 (Must):** Show a month grid for the current month on launch. Today is visually outlined; the selected day is filled/highlighted.
 - **CAL-2 (Must):** Each day cell shows the day number and, when the day has entries, the day's total in compact form. Days with no entries show no amount.
-- **CAL-3 (Must):** Previous/next month navigation via arrow buttons. Swipe navigation is a Should. The next-month arrow is disabled when the current month is displayed, because entries cannot be future-dated.
+- **CAL-3 (Must):** Previous/next month navigation via arrow buttons and horizontal swipe on `MonthGrid`. The next-month arrow and forward swipe are disabled when the current month is displayed, because entries cannot be future-dated.
 - **CAL-4 (Must):** A **Today** action returns to the current month and selects today.
 - **CAL-5 (Must):** Weekday headers and grid columns follow the week-start setting. Days from adjacent months are shown muted; tapping one navigates to that month and selects the date (not allowed for future dates).
 - **CAL-6 (Must):** A summary card for the selected date shows three totals with explicit period labels:
@@ -125,7 +127,7 @@ Priorities use MoSCoW: **Must**, **Should**, **Could**.
   3. Name contains the query anywhere.
   4. Within the same rank: most-used items first, then most recently purchased.
 - **SUG-3 (Must):** Each suggestion shows the most recent price paid and the date it was paid, e.g. "Milk — ₹60 on 12 Oct". When that purchase recorded a quantity and unit, its normalized price is appended too, e.g. "Rice — ₹80 on 12 Oct · ₹40/kg". Items without a quantity show no unit price.
-- **SUG-4 (Should):** The last price appears as a separate "Use ₹60" chip/button inside the suggestion. Tapping the chip fills **both** the full item name and the amount field with that price, replacing whatever was typed; tapping the row name fills only the name and leaves the amount untouched.
+- **SUG-4 (Should):** The last price appears as a separate "Use ₹60" chip/button inside the suggestion. Tapping the chip fills **both** the full item name and the amount field with that price (plus its last category and quantity/unit when recorded, clearing any stale quantity otherwise), replacing whatever was typed; tapping the row name fills only the name and leaves the amount untouched.
 - **SUG-5 (Must):** Free text is always allowed; selecting a suggestion is optional and never required.
 - **SUG-6 (Must):** Names that differ only by case or extra spaces are treated as the same item for suggestions. The most recent spelling is displayed.
 - **SUG-7 (Must):** Suggestions work fully offline and respond within 150 ms with 20,000 entries and 5,000 distinct items.
@@ -163,7 +165,7 @@ With Sunday week start, the week containing 29 Oct is 25–31 Oct and totals ₹
 - **SET-2 (Should):** Theme: System / Light / Dark. Material 3 dynamic color is used on Android 12+.
 - **SET-3 (Must):** Export all entries to CSV via the Android share/save sheet.
 - **SET-4 (Must):** Import a CSV created by the app. Import merges into existing data, skips duplicates by `entry_uid`, previews the counts before writing, and never deletes existing entries. See DAT-6 to DAT-9.
-- **SET-5 (Must):** "Delete all data" with a strong confirmation dialog. The dialog offers **Export backup first**. Deletes all entries and suggestion history but keeps preferences.
+- **SET-5 (Must):** "Delete all data" with a strong confirmation dialog. The dialog offers **Export backup first**. Deletes all entries and suggestion history (and clears any active category filter and price history state) while keeping preferences, categories, and the shopping list.
 - **SET-6 (Must):** About section: app version and a plain-language privacy note: core features work offline; network is used only for the manual update check and an update download the user starts; spending data is stored locally; Android system backup may include the app's data if the user has backup enabled. No external links required.
 - **SET-7 (Must):** No currency selector; INR is fixed.
 - **SET-8 (Must):** A **Check for updates** action that queries GitHub Releases only when tapped. See section 5.8.
@@ -202,7 +204,7 @@ With Sunday week start, the week containing 29 Oct is 25–31 Oct and totals ₹
 - **CAT-5 (Must):** CSV `format_version` 2 adds a `category` column. v1 files still import and their rows become Uncategorized. Older app versions reject v2+ files.
 - **CAT-6 (Must):** Schema v2 is additive: an `ALTER TABLE` with a default plus a new `categories` table, seeded by the migration. No entries are lost.
 - **CAT-7 (Must):** Settings lists every category except the virtual `Uncategorized` one. A category can be renamed; the new name follows the same validation as adding and all entries using it are updated. A category can be deleted after confirmation; its entries move to `Uncategorized`. `Uncategorized` cannot be renamed or deleted.
-- **CAT-8 (Must):** A collapsible **By category** card under the Day/Week/Month summary lists every category with its total and item count for the selected month. `Uncategorized` is included and labelled consistently; categories are ordered by spend, highest first.
+- **CAT-8 (Must):** A collapsible **By category** card under the Day/Week/Month summary lists every category with its total, item count, and percentage share of the unfiltered monthly total. `Uncategorized` is included and labelled consistently; categories are ordered by spend, highest first. Tapping a row toggles the active category filter.
 - **CAT-9 (Should):** Filtering the day/week/month summary and day sheet to a single category. The summary, calendar day totals and day sheet all follow the selected filter; `Uncategorized` can be filtered like any other category.
 
 ### 5.10 Price history
@@ -210,7 +212,7 @@ With Sunday week start, the week containing 29 Oct is 25–31 Oct and totals ₹
 - **PRICE-1 (Must):** A purchase history is available for any item name, opened from the day sheet or from the edit form. It lists every recorded purchase with date and amount, newest first.
 - **PRICE-2 (Must):** The header shows the latest price paid and, once there are two purchases, the change versus the previous purchase as an amount, a percentage in tenths, and the previous price/date.
 - **PRICE-3 (Must):** Aggregate stats show average, low, high, and purchase count. All arithmetic is integer paise; the percentage is the only derived ratio and never affects stored money.
-- **PRICE-4 (Must):** A trend chart is shown for two or more purchases and is decorative for accessibility; the stats and text carry the meaning.
+- **PRICE-4 (Must):** A trend chart with Compose min/max Y-axis price and oldest/newest X-axis date labels is shown for two or more purchases; the `Canvas` is decorative for accessibility while stats and text carry the meaning. When unit-priced purchases exist, a **Total / Per kg|L|piece** toggle switches header, stats, chart, and purchase rows to normalized unit prices (`UnitPriceHistory`).
 - **PRICE-5 (Must):** A single purchase shows that purchase plus an explanation that there is nothing to compare yet. No chart is drawn.
 - **PRICE-6 (Must):** Tapping a purchase opens that entry in the editor. Editing or deleting entries refreshes the history immediately.
 - **PRICE-7 (Must):** History is matched by normalized item name (case and whitespace insensitive), uses the existing `expenses(name_normalized)` index, and caps at the latest 500 purchases with a visible note when truncated.
@@ -234,15 +236,21 @@ With Sunday week start, the week containing 29 Oct is 25–31 Oct and totals ₹
 ### 5.13 Shopping list
 
 - **SHOP-1 (Must):** A shopping list screen holds scratch items with an optional amount. It is stored on the device only and is never written to CSV.
-- **SHOP-2 (Must):** Items can be added, checked, unchecked, deleted, and cleared. Checked items sort after unchecked ones.
-- **SHOP-3 (Must):** **Add checked to today** creates one entry per checked item that has an amount, on today's date, then removes those items. Items without an amount stay on the list.
+- **SHOP-2 (Must):** Items can be added (with catalog autocomplete chips after 2 characters), edited (name and optional amount via dialog), checked, unchecked, deleted, and cleared (with confirmation). Checked items sort after unchecked ones.
+- **SHOP-3 (Must):** **Add checked to today** creates one entry per checked item that has an amount, on today's date (inheriting the item's latest recorded category or `Uncategorized`), then removes those items atomically in a transaction. Items without an amount stay on the list.
 - **SHOP-4 (Must):** The screen is reachable from the calendar's top bar and behaves with Back the same as the other full-screen screens.
 
 ### 5.14 Home-screen widget
 
-- **WIDGET-1 (Must):** A home-screen widget shows today's total and an **Add item** action.
+- **WIDGET-1 (Must):** A home-screen widget shows today's total and an **Add item** action using light/dark green palette resources.
 - **WIDGET-2 (Must):** Tapping the widget opens the app directly in the add-entry form; it never writes an entry by itself.
-- **WIDGET-3 (Must):** The widget refreshes when the app is left and periodically, and shows `Today ₹0` before the first refresh.
+- **WIDGET-3 (Must):** The widget refreshes when the app is left and periodically, always finishes `pendingResult` in `try/finally`, and shows `Today ₹0` before the first refresh.
+
+### 5.15 Global item search
+
+- **SRCH-1 (Must):** Reachable from the calendar top bar, **Search items** queries the `item_catalog` table across all recorded items (up to 200 results, debounced).
+- **SRCH-2 (Must):** Each row shows the item name, non-Uncategorized category, last price (with unit price when recorded) and date, and purchase count.
+- **SRCH-3 (Must):** Tapping a result opens `PriceHistorySheet` directly; closing it returns to search with the query intact, while editing an entry switches to Calendar so the editor renders.
 
 ## 6. Data model
 
@@ -276,11 +284,11 @@ Device-only scratch list; not exported.
 | `is_checked` | INTEGER | 0/1; checked items are converted to entries |
 | `created_at` | INTEGER | Epoch millis, used for stable ordering |
 
-Indexes: `expense_date`, `name_normalized`.
+Indexes on `expenses` (schema v5): `(expense_date)`, `(name_normalized)`, composite `(name_normalized, expense_date, created_at, id)`, and composite `(expense_date, category)`.
 
 ### `item_catalog`
 
-Maintained transactionally for fast, ranked suggestions and price memory.
+Maintained transactionally for fast, ranked suggestions, global search, and last-price/category/unit memory without correlated subqueries. Rebuilt in a single pass via `upsertAll` (`rebuildCatalog()`) on import.
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -291,6 +299,9 @@ Maintained transactionally for fast, ranked suggestions and price memory.
 | `last_expense_date` | INTEGER | Date of that entry |
 | `usage_count` | INTEGER | Number of entries; row removed at 0 |
 | `last_used_at` | INTEGER | Epoch millis of latest write, for recency ranking |
+| `last_category` | TEXT | NOT NULL DEFAULT `'Uncategorized'`; kept in sync on writes/renames/deletes |
+| `last_quantity_milli` | INTEGER NULL | Thousandths of `last_unit` from the latest entry (schema v5) |
+| `last_unit` | TEXT NULL | `kg`, `g`, `L`, `ml`, `piece` from the latest entry (schema v5) |
 
 ### Settings
 
@@ -307,16 +318,20 @@ Designed to stay responsive at 50,000 entries and 10,000 distinct items; tested 
 ## 7. Screens and navigation
 
 ```
-Calendar (home)
+Calendar (home, AppScreen.Calendar)
 ├── Day sheet (selected date)
-│   ├── Add entry sheet
-│   └── Edit entry sheet (with Delete)
-├── Settings
-│   └── Export CSV / Import CSV / Delete all data / About
+│   ├── Add / Edit entry sheet (with Delete & Price history)
+│   └── Price history sheet (Total / per-unit mode + axis labels)
+├── Search items (AppScreen.Search)
+│   └── Price history sheet
+├── Shopping list (AppScreen.ShoppingList)
+│   └── Edit item dialog / Clear confirmation
+├── Settings (AppScreen.Settings)
+│   └── Budget / Category rename & delete / Export & Import CSV / Delete all data / Updates / About
 └── Date picker dialog
 ```
 
-- Single-activity app, Material 3, no bottom navigation.
+- Single-activity app, Material 3, typed `AppScreen` navigation with shared `navigateBackToCalendar()`, no bottom navigation.
 - Add/edit are modal bottom sheets; the calendar remains visible behind them.
 - The primary action is a FAB with **+** on the calendar, plus **Add item** inside the day sheet.
 - Layout works from 320 dp width upward, in portrait; tablets use the same layout centered, with a max content width.
@@ -402,7 +417,7 @@ Calendar (home)
 | S20 | Import a file while entries already exist | New entries merge in; existing entries are untouched |
 | S21 | Import a file with a newer `format_version` | Rejected with an "update the app" message; no data changes |
 | S22 | Tap Check for updates when the latest release is `v1.0.0` and the app is 1.0.0 | "You're up to date" dialog; no install action |
-| S23 | Tap Check for updates when `v1.5.2` is published and the app is 1.4.0 | Update dialog shows 1.5.2 and notes; Download and install verifies and opens Android's installer, and Open release page opens the browser |
+| S23 | Tap Check for updates when `v1.6.0` is published and the app is 1.4.0 | Update dialog shows 1.6.0 and notes; Download and install verifies and opens Android's installer, and Open release page opens the browser |
 | S24 | Tap Check for updates when the repository has no releases | Friendly "No releases yet" dialog |
 | S25 | Tap Check for updates while offline or rate-limited | Friendly failure message with retry/close; no crash |
 | S26 | Open Settings without tapping Check for updates | No network request is made |
@@ -455,7 +470,7 @@ Calendar (home)
 | Item | Status |
 | --- | --- |
 | Physical-device visual and performance QA | Pending |
-| Publish the first GitHub release (`v1.1.0` or later) | Done - `v1.5.2` is the latest published release with signed APK |
+| Publish the first GitHub release (`v1.1.0` or later) | Done - `v1.6.0` is the latest published release with signed APK |
 | End-to-end in-app update against a published newer release | Partial: verified on the emulator (1.4.0 → 1.5.0 and 1.5.0 → 1.5.2, data intact); the 1.4.0 → 1.5.2 upgrade on a physical device is pending |
 | Optional Play Store publication | Not planned for v1 |
 
@@ -536,9 +551,9 @@ When adding a feature or field:
 ## 16. Definition of done (v1)
 
 - All **Must** requirements implemented and verified where device testing is not required.
-- Unit, database, CSV, update, download-verification, and UI tests pass (120 tests); totals, week/month boundaries, suggestion ranking, import dedupe, CSV versioning, category rename/delete/filtering, monthly category totals, recent-item chips, price history, budget, unit prices, update parsing/version comparison, APK checksum/size handling, entry-sheet state, and the UI smoke flows are covered.
-- `gradlew build` succeeds and Android Lint reports no errors.
-- Room schema JSON is checked in and the v1→v2 migration instrumentation test passes.
+- Unit, database, CSV, update, download-verification, and UI tests pass (**152 JVM tests across 27 suites**, **9 instrumentation tests**, and **10 black-box AVD tests across 3 suites**); totals, week/month boundaries, suggestion ranking, import dedupe, CSV versioning, category rename/delete/filtering, monthly category totals & % share, recent-item chips, price history & unit-price mode, global item search, budget, unit prices, editable shopping list & converter, widget provider, update parsing/version comparison (HTTPS/host validation), release-note formatting, APK checksum/size/cleanup handling, entry-sheet state & refocus, large-font dot indicator, and UI smoke flows are covered.
+- `gradlew build` succeeds, CI (`.github/workflows/ci.yml`) runs `:app:testDebugUnitTest` and `:app:lintDebug` on push/PR to `main`, and Android Lint reports **0 errors (26 warnings)**.
+- Room schema JSON (`1.json`–`5.json`) is checked in and `GroceryDatabaseMigrationTest` covers `1→2`, `2→3`, `3→4`, `4→5`, and chained `1→5`.
 - UI code imports no Room entities; totals/date/formatting logic is unit-tested and independent of Android.
 - No hard-coded user-facing strings or colors; shared components and the design system are used.
 - Manual QA on at least Android 8, 12, 14, and 16 (emulator acceptable for older versions) is complete.
@@ -555,7 +570,7 @@ When adding a feature or field:
 - A GitHub release is published only with a signed APK, matching `vX.Y.Z` tag, and the same key/package.
 - This document is updated to reflect any decisions made during implementation.
 
-## 17. Implementation status matrix (29 October 2026)
+## 17. Implementation status matrix (23 December 2026)
 
 **Status values:** **Done** = implemented and verified where automated verification is possible; **Partial** = implemented but a manual/device or deferred sub-item remains; **Pending** = not done; **Deferred** = intentionally out of v1.
 
@@ -563,56 +578,57 @@ When adding a feature or field:
 
 | Requirement | Status | Evidence / remaining work |
 | --- | --- | --- |
-| CAL-1..CAL-8 | Done | Calendar grid, per-day totals, month navigation, Today, adjacent days, future-date blocking, summary card, day sheet. |
+| CAL-1..CAL-8 | Done | Calendar grid, per-day totals (dot indicator at large font), horizontal month swipe, month navigation, Today, adjacent days, future-date blocking, summary card, day sheet. |
 | CAL-9 | Deferred | Optional spend-intensity shading not implemented. |
 | DAY-1..DAY-6 | Done | Day header, item rows, exact total, empty state, add/edit, scroll handling. |
-| ENT-1..ENT-11 | Done | Add/edit/delete/undo, save-and-add-another, validation, discard prompt, date rules, duplicate-tap guard. |
-| SUG-1..SUG-9 | Done | Debounced suggestions, ranking, last price/date, price chip, normalization, offline behavior, catalog cleanup. |
-| SUG-10 | Done | Up to five recent-item chips under an empty name field; one tap fills name, last price and last category. |
-| TOT-1..TOT-10 | Done | Exact paise sums, Monday/Sunday weeks, calendar months, Indian formatting, empty zero, local-date semantics, midnight refresh. |
-| SET-1..SET-8 | Done | Week start, theme, CSV export/import, delete all, about/privacy, INR, manual update check with in-app install and browser fallback. |
-| DAT-1..DAT-10 | Done | Local persistence, auto backup, transactional catalog, versioned CSV, UID merge, preview/errors, restore, no expiry. |
-| UPD-1..UPD-5, UPD-7..UPD-9 | Done | Manual GitHub Releases check, semver comparison, notes + Download and install + browser fallback, checksum/package/version/signature verification, friendly failures, release policy, scoped permissions. |
+| ENT-1..ENT-11 | Done | Add/edit/delete/undo, save-and-add-another refocus, validation, discard prompt (`isDirty` includes quantity/category/date), date rules, duplicate-tap guard. |
+| SUG-1..SUG-9 | Done | Debounced suggestions, ranking, last price/date/unit price, chip fills name + price + category + quantity/unit, normalization, offline behavior, catalog cleanup. |
+| SUG-10 | Done | Up to five recent-item chips under an empty name field; one tap fills name, last price, last category, and last quantity/unit. |
+| TOT-1..TOT-10 | Done | Exact paise sums, Monday/Sunday weeks, calendar months, Indian formatting (incl. `₹1L`/`₹1Cr` rollover and safe negative formatting), empty zero, local-date semantics, midnight refresh. |
+| SET-1..SET-8 | Done | Week start, theme, CSV export/import (25 MB cap, `"wt"` overwrite), delete all (keeps categories & shopping list), about/privacy, INR, manual update check with HTTPS/host validation, in-app install, and browser fallback. |
+| DAT-1..DAT-10 | Done | Local persistence, auto backup, transactional catalog (single-pass `rebuildCatalog()`), versioned CSV v3, UID merge (`insertIgnore`/`insertAllIgnore`), preview/errors, restore, no expiry. |
+| UPD-1..UPD-5, UPD-7..UPD-9 | Done | Manual GitHub Releases check (HTTPS + trusted GitHub hosts), semver comparison, notes + Download and install + browser fallback, checksum/package/version/signature verification (API 28+/33+ null-safe rotation checks), startup stale cache cleanup, friendly failures, release policy, scoped permissions. |
 | UPD-6 | Deferred | Optional automatic daily check; checks remain manual-only. |
-| CAT-1..CAT-8 | Done | Category column + `categories` table (schema v2), presets, editor chips with "+ New category", day-sheet label, CSV v2 with v1 import, Settings rename/delete with entry reassignment, monthly category totals card. |
-| CAT-9 | Done | Filter chips under the summary narrow day/week/month totals, calendar day totals and the day sheet to one category; rename/delete keeps the filter valid. |
-| PRICE-1..PRICE-7 | Done | Item history sheet with latest/previous price, amount + percent change, average/low/high/count, trend chart, purchase list and tap-to-edit; name-normalized query, 500-point cap. |
-| BUD-1..BUD-4 | Done | Optional DataStore budget, Settings set/change/clear, progress card with remaining/over amount, pure `BudgetProgress` tests. |
-| UNIT-1..UNIT-6 | Done | Optional quantity + unit on entries (schema v3), normalized ₹/kg, ₹/L, ₹/piece preview and display, CSV v3 with v1/v2 import, migration test. |
-| SHOP-1..SHOP-4 | Done | Device-only shopping list (schema v4) with add/check/delete/clear and conversion of checked priced items into today's entries. |
-| WIDGET-1..WIDGET-3 | Done | Home-screen widget with today's total and a quick-add action; refreshes on app pause and every 30 minutes. |
+| CAT-1..CAT-8 | Done | Category column + `categories` table (schema v2, canonical `Locale.ROOT` matching), presets, editor chips with "+ New category", day-sheet label, CSV v2/v3 with v1 import, Settings rename/delete with entry/catalog reassignment, clickable monthly category totals card with % share. |
+| CAT-9 | Done | Filter chips and clickable **By category** rows narrow day/week/month totals, calendar day totals and the day sheet to one category; rename/delete keeps the filter valid. |
+| PRICE-1..PRICE-7 | Done | Item history sheet with latest/previous price, amount + percent change, average/low/high/count, Total / per-unit mode (`UnitPriceHistory`), trend chart with Compose axis labels, purchase list and tap-to-edit; name-normalized query, 500-point cap. |
+| BUD-1..BUD-4 | Done | Optional DataStore budget, Settings set/change/clear (decimal keyboard), progress card with remaining/over amount, pure `BudgetProgress` tests. |
+| UNIT-1..UNIT-6 | Done | Optional quantity (overflow-guarded) + unit on entries (schema v3), normalized ₹/kg, ₹/L, ₹/piece preview and display, CSV v3 with v1/v2 import, migration test. |
+| SHOP-1..SHOP-4 | Done | Device-only shopping list (schema v4) with add, catalog autocomplete chips, edit dialog, check/delete/clear confirmation, and atomic conversion of checked priced items (inheriting latest category) into today's entries. |
+| WIDGET-1..WIDGET-3 | Done | Home-screen widget with today's total, light/dark green palette resources, `try/finally` `pendingResult.finish()`, and a quick-add action; refreshes on app pause and every 30 minutes. |
+| SRCH-1..SRCH-3 | Done | Global `ItemSearchScreen` from calendar top bar searches `item_catalog` and opens `PriceHistorySheet` (returning to search on close; switching to Calendar on edit). |
 
 ### 17.2 Non-functional requirements
 
 | Requirement | Status | Evidence / remaining work |
 | --- | --- | --- |
 | NFR-1 | Done | Offline core; INTERNET only for the update check/download; REQUEST_INSTALL_PACKAGES only for the installer; no storage permission. |
-| NFR-2 | Partial | Targets defined; physical-device timing not measured. |
+| NFR-2 | Partial | Targets defined; composite `expenses` indices and catalog metadata eliminate correlated subqueries (schema v5); physical-device timing not measured. |
 | NFR-3 | Done | No background services, alarms, polling, or wake locks. |
-| NFR-4 | Partial | Content descriptions, 48 dp targets, scalable layouts implemented; TalkBack/200% font device QA pending. |
+| NFR-4 | Partial | Content descriptions, 48 dp targets, large-font `DayCell` dot indicator, scalable layouts implemented; TalkBack/200% font device QA pending. |
 | NFR-5 | Done | All strings externalized; Unicode names accepted. |
 | NFR-6 | Done | minSdk 26; compile/target SDK 36. |
 | NFR-7 | Done | No analytics/ads/servers; manual GitHub check plus user-started APK download; backup disclosed. |
-| NFR-8 | Partial | Selected date survives process death; editor draft survives configuration changes but not process death. |
-| NFR-9 | Done | 120 JVM tests across money, dates, ranking, CSV v1-v3, Room, category filter/totals, recent-item chips, price history, budget, unit prices, shopping list, widget, update/download logic, release-note formatting, large-font layout, entry-sheet state, and Compose UI smoke flows. |
-| NFR-10 | Done | Release APK ~8 MB; debug under 20 MB. |
-| NFR-11 | Done | Migration policy and exported schemas in place; v2 migration and its instrumentation test pass. |
+| NFR-8 | Partial | Selected date and `AppScreen` survive process death; editor draft survives configuration changes but not process death. |
+| NFR-9 | Done | **152 JVM tests across 27 suites**, **9 instrumentation tests**, and **10 black-box AVD tests across 3 suites**. |
+| NFR-10 | Done | Release APK **~1.79 MB** with R8 minification and resource shrinking (down from ~7.80 MB); debug under 20 MB. |
+| NFR-11 | Done | Migration policy and exported schemas (`1.json`–`5.json`) in place; `1→2`, `2→3`, `3→4`, `4→5`, and chained `1→5` instrumentation tests pass. |
 
 ### 17.3 Maintainability requirements
 
 | Requirement | Status | Evidence / remaining work |
 | --- | --- | --- |
-| MNT-1..MNT-6 | Done | Layer/package separation, repository interfaces, pure domain, manual DI, design system, single module. |
-| MNT-7 | Done | Schema JSON exported; the v1→v2 migration is covered by an instrumentation test. |
-| MNT-8..MNT-13 | Done | Additive policy, rebuildable catalog, versioned CSV, stable settings keys, UID stability, stable applicationId, signed release. |
+| MNT-1..MNT-6 | Done | Layer/package separation (`UpdateCoordinator`/`BackupCoordinator`, `SettingsDialogs`/`UpdateDialogs`, typed `AppScreen`), repository interfaces, pure domain, manual DI, design system, single module. |
+| MNT-7 | Done | Schema JSON (`1.json`–`5.json`) exported; migrations `1→2`, `2→3`, `3→4`, `4→5`, and `1→5` are covered by instrumentation tests. |
+| MNT-8..MNT-13 | Done | Additive policy, single-pass rebuildable catalog, versioned CSV v3, stable settings keys, UID stability, stable applicationId, signed release. |
 | MNT-14 | Done | Release keystore outside the repo; first real install should use the final release-signed APK. |
-| MNT-15 | Partial | versionCode/versionName/changelog present; no git tag yet because Git is not installed in the build environment. |
+| MNT-15 | Partial | versionCode 14 / versionName 1.6.0 / changelog present; git tags managed on release commits. |
 | MNT-16 | Done | Version catalog and wrapper committed. |
-| MNT-17 | Done | Debug/release variants; signed release builds; manual update check; verified in-app download/install plus browser fallback. |
-| MNT-18 | Done | One-command tests/lint/build; 0 lint errors. |
+| MNT-17 | Done | Debug/release variants; R8-shrunk signed release builds (~1.79 MB); manual update check; verified in-app download/install plus browser fallback. |
+| MNT-18 | Done | One-command tests/lint/build; **0 lint errors (26 warnings)**; CI workflow `.github/workflows/ci.yml` runs `:app:testDebugUnitTest` and `:app:lintDebug` on push/PR to `main`. |
 | MNT-19 | Done | No feature flags or remote config; additive seams. |
 | MNT-20 | Done | README, architecture, ADRs, release guide, AGENTS.md, knowledge graph. |
-| MNT-21 | Done | Broad JVM tests pass (60) plus migration and APK verifier instrumentation tests (5). |
+| MNT-21 | Done | **152 JVM tests (27 suites)** + **9 instrumentation tests** + **10 AVD black-box tests (3 suites)**. |
 | MNT-22 | Partial | Patterns followed; physical-device accessibility QA pending. |
 
 ### 17.4 Acceptance scenarios
@@ -652,28 +668,45 @@ When adding a feature or field:
 
 ### 17.5 Automated test inventory
 
-| Test class | Tests |
+| Test suite | Tests |
 | --- | --- |
-| MoneyTest | 6 |
-| DateRangesTest | 8 |
-| SuggestionRankerTest | 5 |
-| CsvBackupTest | 10 |
-| OfflineExpenseRepositoryTest | 9 |
+| AddEntryUiTest | 3 |
+| BudgetUiTest | 4 |
+| CalendarUiTest | 4 |
+| CategoryFilterUiTest | 3 |
+| CsvBackupTest | 13 |
+| OfflineExpenseRepositoryTest | 27 |
+| ShoppingListRepositoryTest | 3 |
+| ApkDownloaderTest | 8 |
+| GitHubReleaseParserTest | 7 |
+| ReleaseNotesTest | 5 |
 | VersionComparatorTest | 3 |
-| GitHubReleaseParserTest | 5 |
-| ApkDownloaderTest | 5 |
-| EntrySheetStateTest | 4 |
+| BudgetProgressTest | 4 |
+| DateRangesTest | 8 |
+| PriceHistoryCalculatorTest | 13 |
+| UnitsTest | 6 |
+| MoneyTest | 6 |
+| ShoppingListConverterTest | 4 |
+| SuggestionRankerTest | 5 |
+| EntrySheetStateTest | 7 |
+| GroceryWidgetProviderTest | 2 |
+| ItemSearchUiTest | 4 |
+| LargeFontLayoutTest | 3 |
 | MainActivityTest | 1 |
-| CalendarUiTest | 3 |
-| AddEntryUiTest | 1 |
-| **Total** | **60** |
+| PriceHistorySheetTest | 4 |
+| ShoppingListScreenTest | 3 |
+| ShoppingListUiTest | 1 |
+| UnitPriceUiTest | 1 |
+| **Total (27 suites)** | **152** |
 
-Instrumented: `GroceryDatabaseMigrationTest` (1) covers v1→v2 entry preservation and preset seeding; `ApkVerifierTest` (4) covers package, version, signature acceptance, and non-APK rejection against the installed APK.
+Instrumented (`app/src/androidTest`, **9** tests): `GroceryDatabaseMigrationTest` (5) covers `1→2`, `2→3`, `3→4`, `4→5`, and chained `1→5`; `ApkVerifierTest` (4) covers package, version, signature acceptance, and non-APK rejection against the installed APK.
 
-Build verification: `testDebugUnitTest` passes, `lintDebug` reports 0 errors, and the release APK verifies with apksigner.
+Black-box AVD automation (`grocery_ledger_avd_aehd_automation`, **10** tests across 3 suites): `AppSmokeTest` (2), `AddEntrySheetTest` (4), `FeatureFlowsTest` (4).
+
+Build verification: `testDebugUnitTest` passes (152/152), `lintDebug` reports **0 errors (26 warnings)**, `.github/workflows/ci.yml` runs unit tests and lint on push/PR to `main`, and the R8-shrunk release APK (`~1.79 MB`) builds cleanly.
 
 ### 17.6 Remaining work
 
 1. Manual device QA: visual layout, TalkBack, 200% font, performance, install-over-update, and the in-app permission/installer dialogs.
-2. ~~Publish the first GitHub release with the signed APK~~ - done: `v1.5.2` is the latest published release. Next: verify the 1.4.0 → 1.5.2 upgrade with **Download and install**.
+2. ~~Publish the first GitHub release with the signed APK~~ - done: `v1.6.0` is the latest published release. Next: verify the 1.4.0 → 1.5.2 upgrade with **Download and install**.
 3. Optional: automatic update checks, spend-intensity shading.

@@ -15,8 +15,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -27,6 +30,7 @@ import dev.groceryledger.R
 import dev.groceryledger.ui.calendar.CalendarScreen
 import dev.groceryledger.ui.entry.EntrySheet
 import dev.groceryledger.ui.history.PriceHistorySheet
+import dev.groceryledger.ui.search.ItemSearchScreen
 import dev.groceryledger.ui.settings.SettingsScreen
 import dev.groceryledger.ui.shopping.ShoppingListScreen
 import dev.groceryledger.ui.theme.GroceryLedgerTheme
@@ -53,6 +57,7 @@ fun GroceryLedgerApp(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun AppContent(
     viewModel: MainViewModel,
@@ -62,8 +67,8 @@ private fun AppContent(
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var showSettings by rememberSaveable { mutableStateOf(false) }
-    var showShoppingList by rememberSaveable { mutableStateOf(false) }
+    var screenKey by rememberSaveable { mutableStateOf(AppScreen.Calendar.key) }
+    val currentScreen = AppScreen.fromKey(screenKey)
 
     val calendarState by viewModel.calendarState.collectAsStateWithLifecycle()
     val isDaySheetOpen by viewModel.isDaySheetOpen.collectAsStateWithLifecycle()
@@ -77,6 +82,18 @@ private fun AppContent(
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val priceHistory by viewModel.priceHistory.collectAsStateWithLifecycle()
     val shoppingItems by viewModel.shoppingItems.collectAsStateWithLifecycle()
+    val shoppingSuggestions by viewModel.shoppingSuggestions.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+
+    fun navigateBackToCalendar() {
+        when (currentScreen) {
+            AppScreen.Search -> viewModel.updateSearchQuery("")
+            AppScreen.ShoppingList -> viewModel.updateShoppingQuery("")
+            else -> Unit
+        }
+        screenKey = AppScreen.Calendar.key
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -91,9 +108,10 @@ private fun AppContent(
 
     LaunchedEffect(quickAddRequest) {
         if (quickAddRequest) {
-            // The widget can arrive while Settings, the shopping list or history is open.
-            showSettings = false
-            showShoppingList = false
+            // The widget can arrive while Settings, the shopping list, search, or history is open.
+            viewModel.updateSearchQuery("")
+            viewModel.updateShoppingQuery("")
+            screenKey = AppScreen.Calendar.key
             viewModel.closePriceHistory()
             viewModel.openAdd()
             onQuickAddHandled()
@@ -128,114 +146,129 @@ private fun AppContent(
         }
     }
 
-    BackHandler(enabled = showSettings) {
-        showSettings = false
-    }
-
-    BackHandler(enabled = showShoppingList) {
-        showShoppingList = false
+    BackHandler(enabled = currentScreen != AppScreen.Calendar && priceHistory == null) {
+        navigateBackToCalendar()
     }
 
     Surface(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .semantics { testTagsAsResourceId = true },
         color = MaterialTheme.colorScheme.background,
     ) {
         val historyState = priceHistory
-        if (showSettings) {
-            SettingsScreen(
-                settings = settings,
-                today = calendarState.today,
-                categories = categories,
-                importPreview = importPreview,
-                importFailure = importFailure,
-                isImportBusy = isImportBusy,
-                updateState = updateState,
-                snackbarHostState = snackbarHostState,
-                onBack = { showSettings = false },
-                onWeekStartChange = viewModel::setWeekStart,
-                onThemeChange = viewModel::setTheme,
-                onBudgetChange = viewModel::setMonthlyBudget,
-                onRenameCategory = viewModel::renameCategory,
-                onDeleteCategory = viewModel::deleteCategory,
-                onExport = viewModel::exportTo,
-                onImport = viewModel::analyzeImport,
-                onConfirmImport = viewModel::confirmImport,
-                onCancelImport = viewModel::cancelImport,
-                onDismissImportFailure = viewModel::clearImportFailure,
-                onDeleteAll = viewModel::deleteAllData,
-                onCheckForUpdates = viewModel::checkForUpdates,
-                onDownloadUpdate = viewModel::downloadAndInstallUpdate,
-                onInstallUpdate = viewModel::installDownloadedUpdate,
-                onCancelUpdateDownload = viewModel::cancelUpdateDownload,
-                onDismissUpdate = viewModel::dismissUpdateState,
-            )
-        } else if (historyState != null) {
+        if (historyState != null) {
             PriceHistorySheet(
                 state = historyState,
                 onDismiss = viewModel::closePriceHistory,
-                onEditEntry = viewModel::editFromPriceHistory,
-            )
-        } else if (showShoppingList) {
-            ShoppingListScreen(
-                items = shoppingItems,
-                snackbarHostState = snackbarHostState,
-                onBack = { showShoppingList = false },
-                onAdd = viewModel::addShoppingItem,
-                onToggle = viewModel::toggleShoppingItem,
-                onDelete = viewModel::deleteShoppingItem,
-                onAddChecked = viewModel::addCheckedShoppingItemsToToday,
-                onClear = viewModel::clearShoppingList,
+                onEditEntry = { entry ->
+                    screenKey = AppScreen.Calendar.key
+                    viewModel.editFromPriceHistory(entry)
+                },
             )
         } else {
-            CalendarScreen(
-                state = calendarState,
-                isDaySheetOpen = isDaySheetOpen,
-                snackbarHostState = snackbarHostState,
-                onPreviousMonth = viewModel::previousMonth,
-                onNextMonth = viewModel::nextMonth,
-                onToday = viewModel::goToToday,
-                onSelectDate = viewModel::selectDate,
-                onAdd = { viewModel.openAdd(returnToDaySheet = false) },
-                onOpenSettings = { showSettings = true },
-                onOpenShoppingList = { showShoppingList = true },
-                onCloseDaySheet = viewModel::closeDaySheet,
-                onAddFromDay = { viewModel.openAdd(returnToDaySheet = true) },
-                onEditEntry = { entry ->
-                    viewModel.openEdit(entry, returnToDaySheet = true)
-                },
-                onHistoryEntry = viewModel::openPriceHistory,
-                categories = categories,
-                monthlyBudgetPaise = settings.monthlyBudgetPaise,
-                onCategoryFilterChange = viewModel::setCategoryFilter,
-                entrySheet = {
-                    editor?.let { current ->
-                        EntrySheet(
-                            editor = current,
-                            suggestions = suggestions,
-                            recentItems = recentItems,
-                            categories = categories,
-                            today = calendarState.today,
-                            onDismiss = viewModel::closeEditor,
-                            onNameChange = viewModel::updateName,
-                            onAmountChange = viewModel::updateAmount,
-                            onQuantityChange = viewModel::updateQuantity,
-                            onUnitSelected = viewModel::selectUnit,
-                            onShowQuantity = viewModel::showQuantityEditor,
-                            onClearQuantity = viewModel::clearQuantity,
-                            onDateChange = viewModel::updateDate,
-                            onCategoryChange = viewModel::updateCategory,
-                            onAddCategory = viewModel::addCategory,
-                            onSuggestionSelected = viewModel::selectSuggestion,
-                            onUseSuggestion = viewModel::applySuggestion,
-                            onRecentItemSelected = viewModel::useRecentItem,
-                            onOpenPriceHistory = viewModel::openPriceHistoryFromEditor,
-                            onSave = viewModel::save,
-                            onSaveAndAddAnother = viewModel::saveAndAddAnother,
-                            onDelete = viewModel::deleteCurrentEntry,
-                        )
-                    }
-                },
-            )
+            when (currentScreen) {
+                AppScreen.Settings -> SettingsScreen(
+                    settings = settings,
+                    today = calendarState.today,
+                    categories = categories,
+                    importPreview = importPreview,
+                    importFailure = importFailure,
+                    isImportBusy = isImportBusy,
+                    updateState = updateState,
+                    snackbarHostState = snackbarHostState,
+                    onBack = { screenKey = AppScreen.Calendar.key },
+                    onWeekStartChange = viewModel::setWeekStart,
+                    onThemeChange = viewModel::setTheme,
+                    onBudgetChange = viewModel::setMonthlyBudget,
+                    onRenameCategory = viewModel::renameCategory,
+                    onDeleteCategory = viewModel::deleteCategory,
+                    onExport = viewModel::exportTo,
+                    onImport = viewModel::analyzeImport,
+                    onConfirmImport = viewModel::confirmImport,
+                    onCancelImport = viewModel::cancelImport,
+                    onDismissImportFailure = viewModel::clearImportFailure,
+                    onDeleteAll = viewModel::deleteAllData,
+                    onCheckForUpdates = viewModel::checkForUpdates,
+                    onDownloadUpdate = viewModel::downloadAndInstallUpdate,
+                    onInstallUpdate = viewModel::installDownloadedUpdate,
+                    onCancelUpdateDownload = viewModel::cancelUpdateDownload,
+                    onDismissUpdate = viewModel::dismissUpdateState,
+                )
+
+                AppScreen.ShoppingList -> ShoppingListScreen(
+                    items = shoppingItems,
+                    snackbarHostState = snackbarHostState,
+                    onBack = ::navigateBackToCalendar,
+                    onAdd = viewModel::addShoppingItem,
+                    onToggle = viewModel::toggleShoppingItem,
+                    onDelete = viewModel::deleteShoppingItem,
+                    onAddChecked = viewModel::addCheckedShoppingItemsToToday,
+                    onClear = viewModel::clearShoppingList,
+                    suggestions = shoppingSuggestions,
+                    onQueryChange = viewModel::updateShoppingQuery,
+                    onUpdateItem = viewModel::updateShoppingItem,
+                )
+
+                AppScreen.Search -> ItemSearchScreen(
+                    query = searchQuery,
+                    results = searchResults,
+                    onQueryChange = viewModel::updateSearchQuery,
+                    onSelectItem = { item -> viewModel.openPriceHistoryByName(item.name) },
+                    onBack = ::navigateBackToCalendar,
+                )
+
+                AppScreen.Calendar -> CalendarScreen(
+                    state = calendarState,
+                    isDaySheetOpen = isDaySheetOpen,
+                    snackbarHostState = snackbarHostState,
+                    onPreviousMonth = viewModel::previousMonth,
+                    onNextMonth = viewModel::nextMonth,
+                    onToday = viewModel::goToToday,
+                    onSelectDate = viewModel::selectDate,
+                    onAdd = { viewModel.openAdd(returnToDaySheet = false) },
+                    onOpenSettings = { screenKey = AppScreen.Settings.key },
+                    onOpenShoppingList = { screenKey = AppScreen.ShoppingList.key },
+                    onOpenSearch = { screenKey = AppScreen.Search.key },
+                    onCloseDaySheet = viewModel::closeDaySheet,
+                    onAddFromDay = { viewModel.openAdd(returnToDaySheet = true) },
+                    onEditEntry = { entry ->
+                        viewModel.openEdit(entry, returnToDaySheet = true)
+                    },
+                    onHistoryEntry = viewModel::openPriceHistory,
+                    categories = categories,
+                    monthlyBudgetPaise = settings.monthlyBudgetPaise,
+                    onCategoryFilterChange = viewModel::setCategoryFilter,
+                    entrySheet = {
+                        editor?.let { current ->
+                            EntrySheet(
+                                editor = current,
+                                suggestions = suggestions,
+                                recentItems = recentItems,
+                                categories = categories,
+                                today = calendarState.today,
+                                onDismiss = viewModel::closeEditor,
+                                onNameChange = viewModel::updateName,
+                                onAmountChange = viewModel::updateAmount,
+                                onQuantityChange = viewModel::updateQuantity,
+                                onUnitSelected = viewModel::selectUnit,
+                                onShowQuantity = viewModel::showQuantityEditor,
+                                onClearQuantity = viewModel::clearQuantity,
+                                onDateChange = viewModel::updateDate,
+                                onCategoryChange = viewModel::updateCategory,
+                                onAddCategory = viewModel::addCategory,
+                                onSuggestionSelected = viewModel::selectSuggestion,
+                                onUseSuggestion = viewModel::applySuggestion,
+                                onRecentItemSelected = viewModel::useRecentItem,
+                                onOpenPriceHistory = viewModel::openPriceHistoryFromEditor,
+                                onSave = viewModel::save,
+                                onSaveAndAddAnother = viewModel::saveAndAddAnother,
+                                onDelete = viewModel::deleteCurrentEntry,
+                            )
+                        }
+                    },
+                )
+            }
         }
     }
 }

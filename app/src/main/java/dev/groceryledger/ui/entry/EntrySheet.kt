@@ -129,7 +129,7 @@ fun EntrySheet(
     val amountFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(editor.focusRequestId) {
         runCatching { nameFocus.requestFocus() }
     }
 

@@ -37,7 +37,7 @@ python tools/knowledge_graph.py --status pending
 
 - App: **Grocery Ledger**
 - Package / application ID: **`dev.groceryledger`**
-- Current version: **1.5.2** / versionCode **13**
+- Current version: **1.6.0** / versionCode **14**
 - Repository: `https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app`
 - Platform: Android 8.0+ (minSdk 26), compile/target SDK 36
 - Stack: Kotlin, Jetpack Compose, Material 3, Room, DataStore, coroutines
@@ -51,7 +51,7 @@ python tools/knowledge_graph.py --status pending
 3. **Totals are derived.** Day/week/month values are SQL sums over inclusive ranges; do not store totals.
 4. **`entry_uid` is stable.** Generate UUIDs on insert and preserve them across export/import. Import is merge-only and idempotent.
 5. **CSV is versioned.** `format_version` is **3** (v2 adds `category`, v3 adds `quantity`/`unit`). New versions must import all older versions; older apps reject newer files. Do not silently change column meanings.
-6. **No destructive Room migrations.** The database is at **version 4** (categories, quantity/unit, shopping list). Export schema JSON, add migrations and migration tests, preserve existing data. The catalog is rebuildable; entries are not.
+6. **No destructive Room migrations.** The database is at **version 5** (categories, quantity/unit, shopping list, composite indices on `expenses`, catalog `last_category`/`last_quantity_milli`/`last_unit` metadata; `MIGRATION_4_5` and `5.json` exported). Export schema JSON, add migrations and migration tests, preserve existing data. The catalog is rebuildable; entries are not.
 7. **`applicationId` and signing key are permanent.** Changing either breaks in-place updates. Never commit the keystore, `keystore.properties`, `local.properties`, or `dist/`.
 8. **Network policy:** the app makes no network calls except the user-initiated GitHub Releases update check and the update APK download the user starts. No analytics, ads, or background sync. The only install-related permission is `REQUEST_INSTALL_PACKAGES`, used solely to hand a verified APK to Android's installer. Keep it that way unless requirements are explicitly changed.
 9. **UI does not touch Room.** Compose → `MainViewModel` → repository interfaces → Room/CSV. Business rules stay in pure Kotlin.
@@ -60,13 +60,14 @@ python tools/knowledge_graph.py --status pending
 ## Layout
 
 ```
-domain/        models, money, date ranges, suggestion ranking, budget, history, repository interfaces
-data/local/    Room entities, DAOs, database, offline repository
-data/csv/      pure CSV writer/parser and import models
-data/backup/   Android file-picker integration
+domain/        models, money, date ranges, suggestion ranking, budget, history, units, shopping converter, repository interfaces
+data/local/    Room v5 entities, DAOs, database, offline repositories
+data/csv/      pure CSV writer/parser (format_version 3) and import models
+data/backup/   Android file-picker integration (bounded 25 MB read, "wt" overwrite)
 data/settings/ DataStore preferences
-data/update/   GitHub Releases checker and version comparison
-ui/            MainViewModel, Compose screens, entry sheet, settings, theme
+data/update/   GitHub Releases checker (HTTPS/host-validated), APK downloader/verifier/installer, version comparison
+ui/            MainViewModel, UpdateCoordinator, BackupCoordinator, GroceryLedgerApp (typed AppScreen), Calendar, Entry, Search, History, Shopping, Settings (+ SettingsDialogs/UpdateDialogs), theme
+widget/        home-screen widget provider (light/dark green palette)
 ```
 
 ## Build and verify
@@ -80,22 +81,24 @@ $env:JAVA_HOME = "C:\Users\Administrator\toolchains\jdk-21.0.12.1+1"
 ```
 
 - Debug APK: `app/build/outputs/apk/debug/app-debug.apk` (package `dev.groceryledger.debug`)
-- Release APK: `app/build/outputs/apk/release/app-release.apk` (package `dev.groceryledger`)
-- Convenience copy: `dist/GroceryLedger-1.5.2-release.apk`
+- Release APK: `app/build/outputs/apk/release/app-release.apk` (package `dev.groceryledger`; R8 minification and resource shrinking enabled, ~1.79 MB)
+- Convenience copy: `dist/GroceryLedger-1.6.0-release.apk` (R8-shrunk release copy, ~1.79 MB)
 
 Use a release-signed APK for real data. Debug builds cannot be updated into release builds.
 
 ## Current status
 
-- v1 feature set is implemented: calendar, day/week/month totals, monthly category totals, category filter, add/edit/delete/undo, autocomplete + last price + recent-item chips + per-item price history, optional monthly budget, optional quantity/unit pricing, shopping list, home-screen widget, categories (including rename/delete in Settings), CSV export/import, settings, update check.
-- 120 JVM tests and 7 instrumentation tests (Room migrations + APK verifier) pass; lint has 0 errors.
-- Signed release APK builds (1.5.2 / versionCode 13).
+- v1 feature set is implemented: calendar (month swipe, large-font dot indicator), day/week/month totals, clickable monthly category totals with % share, category filter, add/edit/delete/undo (Save & add another refocus), autocomplete + last price + recent-item chips (restoring category & quantity/unit) + per-item price history (Total / per-unit mode + axis labels) + global item search, optional monthly budget, optional quantity/unit pricing, editable shopping list with autocomplete & clear confirmation, home-screen widget, categories (including rename/delete in Settings), CSV export/import (v3, 25 MB bounded read, `"wt"` overwrite), settings, update check/in-app install (HTTPS/trusted-host validation, stale cache cleanup, strict signing check).
+- UI architecture: `UpdateCoordinator`/`BackupCoordinator` extracted from `MainViewModel`, `SettingsDialogs`/`UpdateDialogs` extracted from `SettingsScreen`, typed `AppScreen` navigation, `testTagsAsResourceId = true` on root semantics.
+- **152 JVM tests across 27 suites** and **9 instrumentation tests** (`GroceryDatabaseMigrationTest` covering `1→2`, `2→3`, `3→4`, `4→5`, and chained `1→5`, plus `ApkVerifierTest`) pass; lint has **0 errors (26 warnings)**.
+- CI workflow `.github/workflows/ci.yml` runs `:app:testDebugUnitTest` and `:app:lintDebug` on push/PR to `main`.
+- Signed release APK builds (1.6.0 / versionCode 14) with R8 minification and resource shrinking enabled (~1.79 MB, down from ~7.80 MB).
 - Physical-device visual/performance QA is pending.
 - Emulator QA passes: AVD `gl36` (Android 16 / API 36, AEHD 2.2) runs the UiAutomator suite in
-  `D:\githubProjects\grocery_ledger_avd_aehd_automation` — 6/6, including the add-entry sheet
-  layout regressions. Verified on a Nothing Phone 3a (Android 16, Nothing OS 4.1) over adb with
+  `D:\githubProjects\grocery_ledger_avd_aehd_automation` — **10 black-box tests across 3 suites** (`AppSmokeTest`, `AddEntrySheetTest`, `FeatureFlowsTest`), including the add-entry sheet
+  layout regressions and feature flows. Verified on a Nothing Phone 3a (Android 16, Nothing OS 4.1) over adb with
   Gboard; physical-device visual/accessibility QA is still outstanding.
-- GitHub release **v1.5.2** is the latest published release (signed APK, `.sha256`, release notes); the update checker finds it and 1.5.2 reports "You're up to date".
+- GitHub release **v1.6.0** is the latest published release (signed APK, `.sha256`, release notes); the update checker finds it and 1.6.0 reports "You're up to date".
 - In-app update path is implemented (download → size/digest check → package/version/signature check → Android installer) with the release page retained as fallback. Verified end to end on the emulator for 1.4.0 → 1.5.0, 1.5.0 → 1.5.1 and 1.5.1 → 1.5.2, all with data intact; the same flow is pending on a physical device.
 - GitHub computes the asset `digest` used for checksum verification; it must equal the release's `.sha256`.
 

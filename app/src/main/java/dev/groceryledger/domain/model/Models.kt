@@ -44,6 +44,7 @@ data class ItemSuggestion(
     val lastDate: LocalDate,
     val usageCount: Int,
     val lastUsedAt: Long,
+    val category: String = Categories.UNCATEGORIZED,
     val quantityMilli: Long? = null,
     val unit: String? = null,
 ) {
@@ -65,6 +66,8 @@ data class RecentItem(
     val name: String,
     val lastPricePaise: Long,
     val category: String = Categories.UNCATEGORIZED,
+    val quantityMilli: Long? = null,
+    val unit: String? = null,
 )
 
 data class SpendingSummary(

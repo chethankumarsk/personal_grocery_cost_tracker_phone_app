@@ -23,6 +23,10 @@ class UnitsTest {
         assertNull(Quantities.parse("-1"))
         assertNull(Quantities.parse("abc"))
         assertNull(Quantities.parse("1,5"))
+        assertNull(Quantities.parse("99999999999999999"))
+        assertNull(Quantities.parse("1000000000000000000"))
+        assertNull(Quantities.parse("1000000.001"))
+        assertEquals(1_000_000_000L, Quantities.parse("1000000"))
     }
 
     @Test

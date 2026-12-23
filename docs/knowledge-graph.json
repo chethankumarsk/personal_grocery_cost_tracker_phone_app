@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "generated": "2026-10-29",
+  "generated": "2026-12-23",
   "project": {
     "name": "Grocery Ledger",
     "package": "dev.groceryledger",
-    "version": "1.3.2",
-    "version_code": 9,
-    "status": "v1 + categories + category management/totals + update install implemented; physical-device QA pending",
+    "version": "1.6.0",
+    "version_code": 14,
+    "status": "v1 + categories + filter/totals (% share) + price history (Total/per-unit) + item search + budget + unit price + editable shopping list + widget + in-app update + Room v5 + R8 + CI implemented; physical-device QA pending",
     "repository": "https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app",
     "min_sdk": 26,
     "target_sdk": 36,
@@ -18,7 +18,7 @@
       "DataStore",
       "Coroutines"
     ],
-    "last_verified": "60 JVM + 5 instrumentation tests passed; lint 0 errors; signed 1.3.2 release APK built"
+    "last_verified": "152 JVM tests (27 suites) + 9 instrumentation tests + 10 AVD tests (3 suites); lint 0 errors (26 warnings); R8 release APK ~1.79 MB (down from ~7.80 MB); CI active"
   },
   "read_order": [
     "AGENTS.md",
@@ -65,7 +65,7 @@
       "label": "MainViewModel",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/MainViewModel.kt",
-      "summary": "Owns selected date/month, totals, day sheet, editor, autocomplete, recent-item chips, import preview, update state, and snackbar events."
+      "summary": "Owns selected date/month, category filter, totals, day sheet, editor (focusRequestId, restored fields), autocomplete, recent-item chips, item search, shopping suggestions, and snackbar events. Delegates update and backup flows to UpdateCoordinator and BackupCoordinator."
     },
     {
       "id": "ui.root",
@@ -73,7 +73,7 @@
       "label": "GroceryLedgerApp composable",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/GroceryLedgerApp.kt",
-      "summary": "Theme, navigation between Calendar and Settings, lifecycle refresh, snackbar events, and sheet hosting."
+      "summary": "Theme, typed AppScreen navigation (Calendar, ShoppingList, Settings, Search), shared navigateBackToCalendar(), testTagsAsResourceId = true, lifecycle refresh, snackbar events, and overlay sheet hosting."
     },
     {
       "id": "ui.calendar",
@@ -81,7 +81,7 @@
       "label": "CalendarScreen",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/calendar/CalendarScreen.kt",
-      "summary": "Month header, summary card, weekday header, six-row day grid, FAB, and day sheet trigger."
+      "summary": "Month header with Search button, summary card, clickable By category card with % share, weekday header, horizontal month swipe on MonthGrid, large-font dot indicator on DayCell, FAB, and day sheet trigger."
     },
     {
       "id": "ui.day-sheet",
@@ -97,7 +97,7 @@
       "label": "PriceHistorySheet",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/history/PriceHistorySheet.kt",
-      "summary": "Full-screen per-item history: latest and previous price, change text, stats grid, trend chart and tap-to-edit list."
+      "summary": "Full-screen per-item history: Total / Per kg|L|piece toggle, latest and previous price, change text, stats grid, trend chart with Compose min/max price and date axis labels, and tap-to-edit list."
     },
     {
       "id": "ui.shopping-screen",
@@ -105,7 +105,7 @@
       "label": "ShoppingListScreen",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/shopping/ShoppingListScreen.kt",
-      "summary": "Scratch shopping list: add item with optional amount, check off, delete, clear, and convert checked items to today's entries."
+      "summary": "Editable scratch shopping list: add/edit item dialog (usePlatformDefaultWidth = false), catalog autocomplete chips, check off, delete, clear confirmation, and convert checked items to today's entries."
     },
     {
       "id": "ui.entry-sheet",
@@ -113,7 +113,7 @@
       "label": "EntrySheet",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/entry/EntrySheet.kt",
-      "summary": "Add/edit/delete form, autocomplete suggestions with last price and unit price, a Use-price chip that fills the name and amount together, recent-item chips, date picker, discard confirmation, and save actions."
+      "summary": "Add/edit/delete form, autocomplete suggestions with last price and unit price, Use-price chip and recent-item chips restoring name/amount/category/quantity, refocus on Save & add another (focusRequestId), date picker, discard confirmation, and save actions."
     },
     {
       "id": "ui.settings",
@@ -121,7 +121,7 @@
       "label": "SettingsScreen",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/settings/SettingsScreen.kt",
-      "summary": "Week start, theme, category rename/delete, CSV export/import, delete all, update check, download/install dialogs, about, and confirmation/preview dialogs."
+      "summary": "Week start, theme, monthly budget, category rename/delete, CSV export/import, delete all, update check, about, and delegates dialog UI to SettingsDialogs and UpdateDialogs."
     },
     {
       "id": "ui.theme",
@@ -137,7 +137,7 @@
       "label": "Money",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/domain/money/Money.kt",
-      "summary": "Integer-paise parsing, INR Indian grouping, compact cell formatting, CSV formatting, and the ₹10,00,000 entry cap."
+      "summary": "Integer-paise parsing, INR Indian grouping, safe negative formatting (incl. Long.MIN_VALUE), compact cell rollover (₹1L / ₹1Cr), CSV formatting, and the ₹10,00,000 entry cap."
     },
     {
       "id": "domain.dates",
@@ -161,7 +161,7 @@
       "label": "Price history calculator",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/domain/history/PriceHistory.kt",
-      "summary": "Pure PricePoint/PriceStats/PriceHistory models, integer tenths-of-percent maths, and chart sampling."
+      "summary": "Pure PricePoint/PriceStats/PriceHistory and UnitPricePoint/UnitPriceHistory models, integer tenths-of-percent maths, and chart sampling (incl. sampleUnitPricesForChart)."
     },
     {
       "id": "domain.models",
@@ -169,23 +169,23 @@
       "label": "Domain models",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/domain/model",
-      "summary": "Expense, daily totals, item suggestions, spending summary, app settings, week start, and theme mode."
+      "summary": "Expense, daily totals, item suggestions (with category), recent items (with quantity/unit), spending summary, app settings, week start, and theme mode."
     },
     {
       "id": "domain.repositories",
       "type": "module",
       "label": "Repository interfaces",
       "status": "done",
-      "path": "app/src/main/java/dev/groceryledger/domain/repository/ExpenseRepository.kt",
-      "summary": "Expense and settings contracts used by the ViewModel and implemented by the data layer."
+      "path": "app/src/main/java/dev/groceryledger/domain/repository",
+      "summary": "ExpenseRepository (incl. observeCatalogItems, latestCategoryFor), ShoppingListRepository (incl. updateItem), and SettingsRepository contracts."
     },
     {
       "id": "data.local",
       "type": "module",
-      "label": "Room storage and offline repository",
+      "label": "Room storage and offline repositories",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/data/local",
-      "summary": "Entries, daily totals, suggestions, categories, CRUD, transactions, undo restore, import rebuild, and clear-all. Schema v2 with an additive migration."
+      "summary": "Room schema v5 (5.json exported, additive MIGRATION_4_5), composite indices on expenses, canonical Locale.ROOT categories, positive-amount enforcement, idempotent insertIgnore/insertAllIgnore, shopping list CRUD, undo restore, single-pass catalog rebuild, and clear-all."
     },
     {
       "id": "data.catalog",
@@ -193,7 +193,7 @@
       "label": "item_catalog cache",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/data/local/Daos.kt",
-      "summary": "Derived suggestion/last-price table; updated transactionally and rebuildable from entries."
+      "summary": "Derived suggestion, search, and last-price/category/quantity cache (last_category, last_quantity_milli, last_unit) eliminating correlated subqueries; single-pass rebuildCatalog() via upsertAll."
     },
     {
       "id": "data.csv",
@@ -201,7 +201,7 @@
       "label": "CSV backup format",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/data/csv",
-      "summary": "Version-2 writer/parser (category column), v1 import, BOM, RFC 4180 quoting, UUID dedupe, row validation, newer-version rejection."
+      "summary": "Version-3 writer/parser (category + quantity/unit columns), v1/v2 import, BOM, RFC 4180 quoting, UUID dedupe, row validation, newer-version rejection."
     },
     {
       "id": "data.backup",
@@ -209,7 +209,7 @@
       "label": "CSV file-picker integration",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/data/backup/CsvBackupManager.kt",
-      "summary": "Reads/writes ContentResolver streams on IO and turns analysis into a repository import."
+      "summary": "Writes ContentResolver streams with 'wt' truncation and reads with a bounded 25 MB streaming byte cap before UTF-8 decode on IO."
     },
     {
       "id": "data.settings",
@@ -217,7 +217,7 @@
       "label": "DataStore settings",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/data/settings/DataStoreSettingsRepository.kt",
-      "summary": "Persists week start and theme with safe defaults for missing or unknown values."
+      "summary": "Persists week start, theme, and optional monthly_budget_paise with safe defaults for missing or unknown values."
     },
     {
       "id": "data.update",
@@ -225,7 +225,7 @@
       "label": "GitHub update checker",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/data/update",
-      "summary": "Manual GitHub Releases API check, semver comparison, release metadata/digest parsing, APK download with checksum and signature verification, installer handoff, timeouts, and friendly failures."
+      "summary": "Manual GitHub Releases API check with HTTPS + trusted GitHub host validation, semver comparison, expectedSizeBytes progress fallback, copy cleanup, startup cleanupStaleUpdates, null-safe API 28+/33+ signing/rotation verification, and installer handoff."
     },
     {
       "id": "feature.calendar",
@@ -313,7 +313,7 @@
       "label": "CAL-1..CAL-9",
       "status": "partial",
       "path": "REQUIREMENTS.md",
-      "summary": "Calendar Must items implemented. CAL-9 spend-intensity shading is deferred."
+      "summary": "Calendar Must items and CAL-3 month swipe implemented; large-font dot indicator added. CAL-9 spend-intensity shading is deferred."
     },
     {
       "id": "req.entries",
@@ -415,9 +415,9 @@
       "id": "req.maintainability",
       "type": "requirement_group",
       "label": "MNT requirements",
-      "status": "partial",
+      "status": "done",
       "path": "REQUIREMENTS.md",
-      "summary": "Layers, docs, versioned data, signing, build/test done; migration test infrastructure awaits the first migration; CI optional."
+      "summary": "Layers (coordinators, extracted dialogs, AppScreen), docs, Room v5/CSV v3, signing, R8 release shrinking, migration tests (1->2..4->5, 1->5), and GitHub Actions CI active."
     },
     {
       "id": "decision.single-module",
@@ -433,7 +433,7 @@
       "label": "Versioned CSV with stable UUIDs",
       "status": "done",
       "path": "docs/ARCHITECTURE.md",
-      "summary": "format_version=2 with category, entry_uid dedupe, merge-only import, RFC 4180, UTF-8 BOM; v1 still imports."
+      "summary": "format_version=3 with category, quantity, and unit; entry_uid dedupe, merge-only import, RFC 4180, UTF-8 BOM, bounded 25 MB read; v1 and v2 still import."
     },
     {
       "id": "decision.signing",
@@ -454,10 +454,10 @@
     {
       "id": "test.unit",
       "type": "test",
-      "label": "JVM test suite",
+      "label": "JVM and instrumentation test suite",
       "status": "done",
       "path": "app/src/test + app/src/androidTest",
-      "summary": "58 JVM tests plus 5 instrumentation tests (Room v1-to-v2 migration and APK verifier): money, dates, ranking, Room repository, category management, CSV v1/v2, update parsing/versioning, APK download checksum/size handling, entry-sheet state, activity, calendar/settings/add-entry UI."
+      "summary": "152 JVM tests across 27 suites plus 9 instrumentation tests (Room migrations 1->2, 2->3, 3->4, 4->5, 1->5 and ApkVerifierTest)."
     },
     {
       "id": "doc.price-history-design",
@@ -465,7 +465,7 @@
       "label": "Price history design",
       "status": "done",
       "path": "docs/PRICE_HISTORY_DESIGN.md",
-      "summary": "Proposed UX, queries, pure stats, tests and rollout for per-item price history; not implemented yet."
+      "summary": "Design doc for per-item price history (now implemented in domain/history and ui/history)."
     },
     {
       "id": "doc.requirements",
@@ -523,7 +523,7 @@
       "label": "GitHub Releases API/page",
       "status": "done",
       "path": "https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app/releases",
-      "summary": "Update source. Release v1.1.0 is published with a signed APK asset and is marked latest."
+      "summary": "Update source. Latest published release is v1.6.0 (versionCode 14) with signed APK asset and .sha256."
     },
     {
       "id": "status.v1",
@@ -574,7 +574,7 @@
       "label": "Price history",
       "status": "done",
       "path": "ui/history + domain/history + data/local",
-      "summary": "Every recorded purchase of one item with change versus the previous purchase, average/low/high, trend chart, tap-to-edit, and a 500-point cap."
+      "summary": "Every recorded purchase of one item with Total / Per kg|L|piece mode, change versus previous purchase, average/low/high, trend chart with Compose axis labels, tap-to-edit, and a 500-point cap."
     },
     {
       "id": "feature.category-filter",
@@ -605,8 +605,8 @@
       "type": "feature",
       "label": "Shopping list",
       "status": "done",
-      "path": "ui/shopping + data/local",
-      "summary": "Device-only list with optional amounts; checked priced items convert into today's entries and leave the list. Schema v4."
+      "path": "ui/shopping + domain/shopping + data/local",
+      "summary": "Device-only editable list with optional amounts, catalog autocomplete chips, and clear confirmation; checked priced items convert atomically into today's entries (inheriting latest category) and leave the list. Added in schema v4."
     },
     {
       "id": "feature.widget",
@@ -636,7 +636,7 @@
       "label": "Entry categories",
       "status": "done",
       "path": "ui/entry + ui/settings + ui/calendar + data/local + data/csv",
-      "summary": "Optional category per entry, presets plus custom, Uncategorized default, shown in the day sheet. Settings can rename or delete categories; renames follow entries and deletes move them to Uncategorized. The calendar shows monthly totals by category. Schema v2 and CSV v2 (v1 still imports)."
+      "summary": "Optional category per entry, presets plus custom (canonical Locale.ROOT matching), Uncategorized default, shown in the day sheet. Settings can rename or delete categories; entries and catalog rows follow. Clickable monthly totals card shows % share. Added in schema v2 / CSV v2 (CSV is now v3; v1/v2 still import)."
     },
     {
       "id": "feature.in-app-update",
@@ -660,7 +660,103 @@
       "label": "Monthly category totals",
       "status": "done",
       "path": "ui/calendar + data/local",
-      "summary": "Collapsible By category card under the Day/Week/Month summary. Lists each category total and item count for the selected month, ordered by spend, including Uncategorized."
+      "summary": "Collapsible By category card under the Day/Week/Month summary. Lists each category total, item count, and % share of the unfiltered monthly total, ordered by spend, and toggles the active category filter on tap."
+    },
+    {
+      "id": "ui.search-screen",
+      "type": "file",
+      "label": "ItemSearchScreen",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/ui/search/ItemSearchScreen.kt",
+      "summary": "Global catalog search screen displaying name, non-Uncategorized category, last price/unit price, and purchase count; opens PriceHistorySheet."
+    },
+    {
+      "id": "ui.update-coordinator",
+      "type": "file",
+      "label": "UpdateCoordinator",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/ui/UpdateCoordinator.kt",
+      "summary": "Update check/download/verify/install state machine extracted from MainViewModel."
+    },
+    {
+      "id": "ui.backup-coordinator",
+      "type": "file",
+      "label": "BackupCoordinator",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/ui/BackupCoordinator.kt",
+      "summary": "CSV export/import preview/confirm/error state extracted from MainViewModel."
+    },
+    {
+      "id": "ui.settings-dialogs",
+      "type": "file",
+      "label": "SettingsDialogs",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/ui/settings/SettingsDialogs.kt",
+      "summary": "Extracted Settings dialogs (BudgetDialog with decimal keyboard, DeleteAllDialog, Rename/DeleteCategoryDialog, ImportPreview/FailureDialog)."
+    },
+    {
+      "id": "ui.update-dialogs",
+      "type": "file",
+      "label": "UpdateDialogs",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/ui/settings/UpdateDialogs.kt",
+      "summary": "Extracted update check, release notes, download progress, and install failure dialogs."
+    },
+    {
+      "id": "ui.widget",
+      "type": "file",
+      "label": "GroceryWidgetProvider",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/widget/GroceryWidgetProvider.kt",
+      "summary": "Home-screen widget showing today's total with try/finally pendingResult.finish() and light/dark green palette resources."
+    },
+    {
+      "id": "domain.budget",
+      "type": "module",
+      "label": "BudgetProgress",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/domain/budget/Budget.kt",
+      "summary": "Pure integer-paise monthly budget progress, remaining, and overspend maths."
+    },
+    {
+      "id": "domain.units",
+      "type": "module",
+      "label": "Units and UnitPrices",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/domain/model/Units.kt",
+      "summary": "Quantity thousandths parsing (with overflow guard) and derived per-kg/L/piece unit pricing."
+    },
+    {
+      "id": "domain.shopping",
+      "type": "module",
+      "label": "ShoppingListConverter",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/domain/shopping/ShoppingListConverter.kt",
+      "summary": "Atomic transactional converter turning checked priced shopping items into entries while inheriting latest category."
+    },
+    {
+      "id": "feature.item-search",
+      "type": "feature",
+      "label": "Global item search",
+      "status": "done",
+      "path": "ui/search + data/local",
+      "summary": "Searches item_catalog from the calendar top bar and jumps straight to PriceHistorySheet."
+    },
+    {
+      "id": "infra.ci",
+      "type": "module",
+      "label": "GitHub Actions CI",
+      "status": "done",
+      "path": ".github/workflows/ci.yml",
+      "summary": "Runs :app:testDebugUnitTest and :app:lintDebug on push and pull requests to main (JDK 21, ubuntu-latest)."
+    },
+    {
+      "id": "test.avd",
+      "type": "test",
+      "label": "AVD black-box automation suite",
+      "status": "done",
+      "path": "../grocery_ledger_avd_aehd_automation",
+      "summary": "10 UiAutomator black-box tests across 3 suites (AppSmokeTest, AddEntrySheetTest, FeatureFlowsTest) run on AVD gl36."
     }
   ],
   "edges": [
@@ -1303,6 +1399,121 @@
       "from": "feature.category-totals",
       "to": "test.unit",
       "type": "tested_by"
+    },
+    {
+      "from": "ui.root",
+      "to": "ui.search-screen",
+      "type": "renders"
+    },
+    {
+      "from": "ui.root",
+      "to": "ui.shopping-screen",
+      "type": "renders"
+    },
+    {
+      "from": "ui.search-screen",
+      "to": "ui.history-sheet",
+      "type": "opens"
+    },
+    {
+      "from": "ui.calendar",
+      "to": "ui.search-screen",
+      "type": "opens"
+    },
+    {
+      "from": "vm.main",
+      "to": "ui.update-coordinator",
+      "type": "delegates_to"
+    },
+    {
+      "from": "vm.main",
+      "to": "ui.backup-coordinator",
+      "type": "delegates_to"
+    },
+    {
+      "from": "ui.update-coordinator",
+      "to": "data.update",
+      "type": "uses"
+    },
+    {
+      "from": "ui.backup-coordinator",
+      "to": "data.backup",
+      "type": "uses"
+    },
+    {
+      "from": "ui.settings",
+      "to": "ui.settings-dialogs",
+      "type": "renders"
+    },
+    {
+      "from": "ui.settings",
+      "to": "ui.update-dialogs",
+      "type": "renders"
+    },
+    {
+      "from": "feature.widget",
+      "to": "ui.widget",
+      "type": "implemented_by"
+    },
+    {
+      "from": "feature.budget",
+      "to": "domain.budget",
+      "type": "depends_on"
+    },
+    {
+      "from": "feature.unit-price",
+      "to": "domain.units",
+      "type": "depends_on"
+    },
+    {
+      "from": "feature.shopping-list",
+      "to": "domain.shopping",
+      "type": "depends_on"
+    },
+    {
+      "from": "domain.shopping",
+      "to": "domain.repositories",
+      "type": "uses"
+    },
+    {
+      "from": "feature.item-search",
+      "to": "ui.search-screen",
+      "type": "implemented_by"
+    },
+    {
+      "from": "feature.item-search",
+      "to": "data.catalog",
+      "type": "depends_on"
+    },
+    {
+      "from": "feature.item-search",
+      "to": "test.unit",
+      "type": "tested_by"
+    },
+    {
+      "from": "infra.ci",
+      "to": "test.unit",
+      "type": "runs"
+    },
+    {
+      "from": "test.avd",
+      "to": "app",
+      "type": "tests"
+    },
+    {
+      "from": "test.unit",
+      "to": "domain.budget",
+      "type": "tests"
+    },
+    {
+      "from": "test.unit",
+      "to": "domain.units",
+      "type": "tests"
+    },
+    {
+      "from": "test.unit",
+      "to": "domain.shopping",
+      "type": "tests"
     }
   ]
 }

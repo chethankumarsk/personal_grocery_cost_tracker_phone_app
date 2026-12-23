@@ -31,17 +31,20 @@ class GroceryWidgetProvider : AppWidgetProvider() {
         // Room cannot be queried on the main thread, so finish the broadcast off it.
         val pendingResult = goAsync()
         Thread {
-            val total = runCatching {
-                val container = (context.applicationContext as GroceryLedgerApplication).container
-                val today = container.dateProvider.today()
-                runBlocking {
-                    container.expenseRepository.observeTotal(DateRange(today, today)).first()
-                }
-            }.getOrDefault(0L)
+            try {
+                val total = runCatching {
+                    val container = (context.applicationContext as GroceryLedgerApplication).container
+                    val today = container.dateProvider.today()
+                    runBlocking {
+                        container.expenseRepository.observeTotal(DateRange(today, today)).first()
+                    }
+                }.getOrDefault(0L)
 
-            val views = buildViews(context, total)
-            appWidgetIds.forEach { appWidgetManager.updateAppWidget(it, views) }
-            pendingResult.finish()
+                val views = buildViews(context, total)
+                appWidgetIds.forEach { appWidgetManager.updateAppWidget(it, views) }
+            } finally {
+                pendingResult.finish()
+            }
         }.apply { isDaemon = true }.start()
     }
 

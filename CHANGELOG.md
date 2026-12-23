@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.6.0 — 23 December 2026
+
+### Features & UX
+- **Global item search (`ItemSearchScreen`).** New top-bar Search button on the calendar searches the item catalog, shows non-Uncategorized category, last price (with unit price when recorded), and purchase count, and opens `PriceHistorySheet` directly. Closing history returns to search with the query intact; editing an entry switches to Calendar so the editor renders cleanly.
+- **Unit-price history and chart axis labels.** `PriceHistorySheet` adds a **Total / Per kg|L|piece** toggle whenever unit-priced entries exist (`UnitPriceHistory`), plus Compose min/max Y-axis price and oldest/newest X-axis date labels around the trend chart (with fixed chart height and centered flat lines).
+- **Editable shopping list with autocomplete.** Tapping a shopping-list row edits its name and optional amount (`ShoppingListRepository.updateItem`); typing 2+ characters shows catalog autocomplete chips that fill name and last price; **Clear** now confirms before deleting items.
+- **Interactive category breakdown.** **By category** rows display each category's percentage share of the unfiltered monthly total and toggle the active category filter when tapped.
+- **Calendar & entry polish.** Adds horizontal month swipe on `MonthGrid`, switches `DayCell` to a dot indicator at large font scales (`>= 1.5f`) while keeping the full INR accessibility description, refocuses the item name field on **Save & add another**, restores category and quantity/unit in `applySuggestion` and `useRecentItem` (clearing stale quantity when absent), checks quantity/category/date in `EditorUiState.isDirty` for add mode, uses a decimal keyboard for the monthly budget input, and sets `usePlatformDefaultWidth = false` on text-field `AlertDialog`s to avoid Compose + Robolectric dialog idling loops.
+
+### Data, updater & widget
+- **Room schema v5.** Adds composite indices on `expenses(name_normalized, expense_date, created_at, id)` and `expenses(expense_date, category)`, plus `last_category`, `last_quantity_milli`, and `last_unit` on `item_catalog` to eliminate correlated subqueries. Additive `MIGRATION_4_5` backfills catalog metadata from the latest entry (defaulting orphans to `Uncategorized`); `5.json` schema exported.
+- **Domain, repository & CSV hardening.** `Money.formatCompact` rolls over cleanly to `₹1L` / `₹1Cr` and `Money.format` safely formats negative values (including `Long.MIN_VALUE`); `Quantities.parse` guards multiplication overflow; add/update/restore/import canonicalize categories case-insensitively with `Locale.ROOT` and enforce `amountPaise > 0L`; `restore` and `importAll` use idempotent `insertIgnore` / `insertAllIgnore`; `rebuildCatalog()` runs in a single pass via `upsertAll`; `ShoppingListConverter` runs in a transaction and inherits each item's latest category; `deleteAllData` clears the active category filter and price history state while keeping categories and the shopping list. `CsvBackupManager` uses `"wt"` truncation on SAF overwrite and a bounded 25 MB streaming byte read before UTF-8 decode (CSV `format_version` remains **3**).
+- **Updater & widget hardening.** `GitHubUpdateChecker` enforces HTTPS and trusted GitHub hosts (`github.com`, `*.github.com`, `*.githubusercontent.com`) with safe fallbacks. `ApkDownloader` falls back to `expectedSizeBytes` for progress, cleans up target files on copy failure, and runs `cleanupStaleUpdates` on a daemon thread at startup (`GroceryLedgerApplication`). `ApkVerifier` adds null-safe API 28+ signing checks (and API 33+ `PackageInfoFlags.of`) with strict rotation/multi-signer validation. `GroceryWidgetProvider` finishes `pendingResult` inside `try/finally` and uses light/dark green palette resources instead of hardcoded purple colors.
+
+### Architecture, build & CI
+- Extracted `UpdateCoordinator` and `BackupCoordinator` from `MainViewModel`, and `SettingsDialogs` and `UpdateDialogs` from `SettingsScreen`.
+- Replaced boolean screen flags with typed `AppScreen` navigation (`Calendar`, `ShoppingList`, `Settings`, `Search`), shared `navigateBackToCalendar()`, and `testTagsAsResourceId = true` on the root `Surface`.
+- Enabled R8 minification and resource shrinking for release builds (`~1.79 MB`, down from `~7.80 MB`), with a ProGuard keep rule for `GroceryWidgetProvider`.
+- Added `.github/workflows/ci.yml` running `:app:testDebugUnitTest` and `:app:lintDebug` on push and pull requests to `main`.
+
+### Tests & quality
+- **152 JVM tests across 27 suites** (0 failures), **9 instrumentation tests** (`GroceryDatabaseMigrationTest` covering `1→2`, `2→3`, `3→4`, `4→5`, and chained `1→5`, plus `ApkVerifierTest`), and **10 black-box AVD tests across 3 suites**.
+- Android Lint: **0 errors** (26 warnings).
+
 ## 1.5.2 — 22 November 2026
 
 - Fixes the **Use ₹…** chip in the autocomplete list: it now fills the full item name as well as the price, instead of leaving the half-typed text in the name field.

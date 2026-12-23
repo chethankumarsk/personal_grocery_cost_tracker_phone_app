@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
+import java.util.Locale
 import java.util.UUID
 
 class OfflineExpenseRepository(
@@ -96,6 +97,45 @@ class OfflineExpenseRepository(
             .distinctUntilChanged()
     }
 
+    override fun observeCatalogItems(query: String, limit: Int): Flow<List<ItemSuggestion>> {
+        val cappedLimit = limit.coerceIn(1, MAX_CATALOG_ITEMS)
+        val normalized = ItemNames.normalize(query)
+        if (normalized.isEmpty()) {
+            return catalogDao.observeAll(cappedLimit)
+                .map { rows -> rows.map(::toSuggestion) }
+                .distinctUntilChanged()
+        }
+
+        val escaped = escapeLike(normalized)
+        return catalogDao.observeSearch(escaped)
+            .map { rows ->
+                val items = rows.map(::toSuggestion)
+                if (normalized.length >= 2) {
+                    SuggestionRanker.rank(
+                        items = items,
+                        rawQuery = normalized,
+                        limit = cappedLimit,
+                    )
+                } else {
+                    items.sortedWith(
+                        compareBy<ItemSuggestion> {
+                            val name = ItemNames.normalize(it.name)
+                            when {
+                                name.startsWith(normalized) -> 0
+                                name.split(' ').any { word -> word.startsWith(normalized) } -> 1
+                                else -> 2
+                            }
+                        }
+                            .thenByDescending { it.usageCount }
+                            .thenByDescending { it.lastDate }
+                            .thenByDescending { it.lastUsedAt }
+                            .thenBy { ItemNames.normalize(it.name) },
+                    ).take(cappedLimit)
+                }
+            }
+            .distinctUntilChanged()
+    }
+
     override fun observeRecentItems(limit: Int): Flow<List<RecentItem>> =
         catalogDao.observeRecent(limit.coerceIn(1, MAX_RECENT_ITEMS)).map { rows ->
             rows.map {
@@ -103,9 +143,17 @@ class OfflineExpenseRepository(
                     name = it.name,
                     lastPricePaise = it.lastPricePaise,
                     category = it.category,
+                    quantityMilli = it.quantityMilli,
+                    unit = it.unit,
                 )
             }
         }
+
+    override suspend fun latestCategoryFor(name: String): String? {
+        val normalized = ItemNames.normalize(name)
+        if (normalized.isEmpty()) return null
+        return catalogDao.findCategory(normalized)
+    }
 
     override fun observePriceHistory(name: String, limit: Int): Flow<PriceHistory> {
         val displayName = name.trim()
@@ -134,24 +182,24 @@ class OfflineExpenseRepository(
         unit: String?,
     ): Expense {
         val trimmed = validateName(name)
-        val resolvedCategory = resolveCategory(category)
+        require(amountPaise > 0L) { "Amount must be positive" }
         val (quantity, quantityUnit) = normalizeQuantity(quantityMilli, unit)
         val now = System.currentTimeMillis()
-        val entity = ExpenseEntity(
-            entryUid = UUID.randomUUID().toString(),
-            name = trimmed,
-            nameNormalized = ItemNames.normalize(trimmed),
-            amountPaise = amountPaise,
-            expenseDate = date.toEpochDay(),
-            createdAt = now,
-            updatedAt = now,
-            category = resolvedCategory,
-            quantityMilli = quantity,
-            unit = quantityUnit,
-        )
 
         return database.withTransaction {
-            ensureCategoryExists(resolvedCategory)
+            val resolvedCategory = canonicalizeAndEnsureCategory(category)
+            val entity = ExpenseEntity(
+                entryUid = UUID.randomUUID().toString(),
+                name = trimmed,
+                nameNormalized = ItemNames.normalize(trimmed),
+                amountPaise = amountPaise,
+                expenseDate = date.toEpochDay(),
+                createdAt = now,
+                updatedAt = now,
+                category = resolvedCategory,
+                quantityMilli = quantity,
+                unit = quantityUnit,
+            )
             val id = expenseDao.insert(entity)
             refreshCatalog(entity.nameNormalized)
             toDomain(entity.copy(id = id))
@@ -168,10 +216,11 @@ class OfflineExpenseRepository(
         unit: String?,
     ) {
         val trimmed = validateName(name)
-        val resolvedCategory = resolveCategory(category)
+        require(amountPaise > 0L) { "Amount must be positive" }
         val (quantity, quantityUnit) = normalizeQuantity(quantityMilli, unit)
         database.withTransaction {
             val existing = expenseDao.getById(id) ?: return@withTransaction
+            val resolvedCategory = canonicalizeAndEnsureCategory(category)
             val updated = existing.copy(
                 name = trimmed,
                 nameNormalized = ItemNames.normalize(trimmed),
@@ -182,7 +231,6 @@ class OfflineExpenseRepository(
                 quantityMilli = quantity,
                 unit = quantityUnit,
             )
-            ensureCategoryExists(resolvedCategory)
             expenseDao.update(updated)
             refreshCatalog(existing.nameNormalized)
             if (updated.nameNormalized != existing.nameNormalized) {
@@ -203,9 +251,8 @@ class OfflineExpenseRepository(
         val normalized = ItemNames.normalize(expense.name)
         val (quantity, quantityUnit) = normalizeQuantity(expense.quantityMilli, expense.unit)
         database.withTransaction {
-            val category = resolveCategory(expense.category)
-            ensureCategoryExists(category)
-            expenseDao.insert(
+            val category = canonicalizeAndEnsureCategory(expense.category)
+            val insertedId = expenseDao.insertIgnore(
                 ExpenseEntity(
                     entryUid = expense.uid,
                     name = expense.name,
@@ -219,7 +266,9 @@ class OfflineExpenseRepository(
                     unit = quantityUnit,
                 ),
             )
-            refreshCatalog(normalized)
+            if (insertedId != -1L) {
+                refreshCatalog(normalized)
+            }
         }
     }
 
@@ -228,7 +277,7 @@ class OfflineExpenseRepository(
 
     override suspend fun addCategory(name: String): Boolean {
         val clean = Categories.sanitize(name) ?: return false
-        val normalized = clean.lowercase()
+        val normalized = clean.lowercase(Locale.ROOT)
         return database.withTransaction {
             if (categoryDao.findByNormalizedName(normalized) != null) {
                 return@withTransaction false
@@ -249,16 +298,17 @@ class OfflineExpenseRepository(
         val cleanOld = Categories.normalize(oldName)
         if (cleanOld.equals(Categories.UNCATEGORIZED, ignoreCase = true)) return false
         val cleanNew = Categories.sanitize(newName) ?: return false
-        val normalizedNew = cleanNew.lowercase()
+        val normalizedNew = cleanNew.lowercase(Locale.ROOT)
 
         return database.withTransaction {
-            val existing = categoryDao.findByNormalizedName(cleanOld.lowercase())
+            val existing = categoryDao.findByNormalizedName(cleanOld.lowercase(Locale.ROOT))
                 ?: return@withTransaction false
             val clash = categoryDao.findByNormalizedName(normalizedNew)
             if (clash != null && clash.name != existing.name) return@withTransaction false
 
             categoryDao.rename(existing.name, cleanNew, normalizedNew)
             expenseDao.reassignCategory(existing.name, cleanNew)
+            catalogDao.reassignCategory(existing.name, cleanNew)
             true
         }
     }
@@ -268,9 +318,10 @@ class OfflineExpenseRepository(
         if (clean.equals(Categories.UNCATEGORIZED, ignoreCase = true)) return false
 
         return database.withTransaction {
-            val existing = categoryDao.findByNormalizedName(clean.lowercase())
+            val existing = categoryDao.findByNormalizedName(clean.lowercase(Locale.ROOT))
                 ?: return@withTransaction false
             expenseDao.reassignCategory(existing.name, Categories.UNCATEGORIZED)
+            catalogDao.reassignCategory(existing.name, Categories.UNCATEGORIZED)
             categoryDao.delete(existing.name)
             true
         }
@@ -281,28 +332,34 @@ class OfflineExpenseRepository(
     override suspend fun importAll(expenses: List<Expense>): Int {
         if (expenses.isEmpty()) return 0
         val now = System.currentTimeMillis()
-        val entities = expenses.mapIndexed { index, expense ->
-            val (quantity, quantityUnit) = normalizeQuantity(expense.quantityMilli, expense.unit)
-            ExpenseEntity(
-                entryUid = expense.uid,
-                name = expense.name,
-                nameNormalized = ItemNames.normalize(expense.name),
-                amountPaise = expense.amountPaise,
-                expenseDate = expense.date.toEpochDay(),
-                createdAt = if (expense.createdAt > 0) expense.createdAt else now + index,
-                updatedAt = now,
-                category = resolveCategory(expense.category),
-                quantityMilli = quantity,
-                unit = quantityUnit,
-            )
+        return database.withTransaction {
+            val categoryCache = mutableMapOf<String, String>()
+            val entities = expenses.mapIndexed { index, expense ->
+                val (quantity, quantityUnit) = normalizeQuantity(expense.quantityMilli, expense.unit)
+                val cacheKey = Categories.normalize(expense.category).lowercase(Locale.ROOT)
+                val resolvedCategory = categoryCache.getOrPut(cacheKey) {
+                    canonicalizeAndEnsureCategory(expense.category)
+                }
+                ExpenseEntity(
+                    entryUid = expense.uid,
+                    name = expense.name,
+                    nameNormalized = ItemNames.normalize(expense.name),
+                    amountPaise = expense.amountPaise,
+                    expenseDate = expense.date.toEpochDay(),
+                    createdAt = if (expense.createdAt > 0) expense.createdAt else now + index,
+                    updatedAt = now,
+                    category = resolvedCategory,
+                    quantityMilli = quantity,
+                    unit = quantityUnit,
+                )
+            }
+            val results = expenseDao.insertAllIgnore(entities)
+            val insertedCount = results.count { it != -1L }
+            if (insertedCount > 0) {
+                rebuildCatalog()
+            }
+            insertedCount
         }
-
-        database.withTransaction {
-            entities.map { it.category }.distinct().forEach { ensureCategoryExists(it) }
-            expenseDao.insertAll(entities)
-            rebuildCatalog()
-        }
-        return entities.size
     }
 
     override suspend fun existingUids(): Set<String> = expenseDao.getAllUids().toSet()
@@ -316,8 +373,29 @@ class OfflineExpenseRepository(
 
     private suspend fun rebuildCatalog() {
         catalogDao.clear()
-        expenseDao.distinctNormalizedNames().forEach { normalized ->
-            refreshCatalog(normalized)
+        val latestOrder = compareBy<ExpenseEntity>(
+            { it.expenseDate },
+            { it.createdAt },
+            { it.id },
+        )
+        val items = expenseDao.getAll()
+            .groupBy { it.nameNormalized }
+            .map { (normalized, entries) ->
+                val latest = entries.maxWith(latestOrder)
+                ItemCatalogEntity(
+                    name = latest.name,
+                    nameNormalized = normalized,
+                    lastPricePaise = latest.amountPaise,
+                    lastExpenseDate = latest.expenseDate,
+                    usageCount = entries.size,
+                    lastUsedAt = entries.maxOf { it.createdAt },
+                    lastCategory = latest.category,
+                    lastQuantityMilli = latest.quantityMilli,
+                    lastUnit = latest.unit,
+                )
+            }
+        if (items.isNotEmpty()) {
+            catalogDao.upsertAll(items)
         }
     }
 
@@ -336,6 +414,9 @@ class OfflineExpenseRepository(
                 lastExpenseDate = latest.expenseDate,
                 usageCount = expenseDao.countForName(normalizedName),
                 lastUsedAt = expenseDao.maxCreatedAtForName(normalizedName) ?: latest.createdAt,
+                lastCategory = latest.category,
+                lastQuantityMilli = latest.quantityMilli,
+                lastUnit = latest.unit,
             ),
         )
     }
@@ -367,23 +448,22 @@ class OfflineExpenseRepository(
         return quantity to parsedUnit.id
     }
 
-    /** Falls back to Uncategorized for blank, oversized or reserved values. */
-    private fun resolveCategory(category: String): String =
-        Categories.sanitize(category) ?: Categories.UNCATEGORIZED
+    /** Returns the existing category name on case-insensitive match, or inserts a new one. */
+    private suspend fun canonicalizeAndEnsureCategory(rawCategory: String): String {
+        val sanitized = Categories.sanitize(rawCategory) ?: return Categories.UNCATEGORIZED
+        val normalized = sanitized.lowercase(Locale.ROOT)
+        val existing = categoryDao.findByNormalizedName(normalized)
+        if (existing != null) return existing.name
 
-    /** Keeps the picker in sync with categories that arrive from an import. */
-    private suspend fun ensureCategoryExists(name: String) {
-        if (name == Categories.UNCATEGORIZED) return
-        val normalized = name.lowercase()
-        if (categoryDao.findByNormalizedName(normalized) != null) return
         categoryDao.insert(
             CategoryEntity(
-                name = name,
+                name = sanitized,
                 nameNormalized = normalized,
                 sortOrder = (categoryDao.maxSortOrder() ?: -1) + 1,
                 isPreset = false,
             ),
         )
+        return sanitized
     }
 
     private fun toSuggestion(row: ItemSuggestionRow): ItemSuggestion = ItemSuggestion(
@@ -392,6 +472,7 @@ class OfflineExpenseRepository(
         lastDate = LocalDate.ofEpochDay(row.lastExpenseDate),
         usageCount = row.usageCount,
         lastUsedAt = row.lastUsedAt,
+        category = row.category,
         quantityMilli = row.quantityMilli,
         unit = row.unit,
     )
@@ -411,6 +492,9 @@ class OfflineExpenseRepository(
     private companion object {
         /** Defensive cap; the UI asks for five chips. */
         const val MAX_RECENT_ITEMS = 10
+
+        /** Upper bound for catalog browsing / global search results. */
+        const val MAX_CATALOG_ITEMS = 500
 
         /** Upper bound for one item's history; the sheet says when it is truncated. */
         const val MAX_HISTORY_POINTS = 500

@@ -7,7 +7,10 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URISyntaxException
 import java.net.URL
+import java.util.Locale
 
 interface UpdateChecker {
     suspend fun checkForUpdates(): UpdateCheckResult
@@ -69,9 +72,8 @@ object GitHubReleaseParser {
         if (tag.isEmpty()) return UpdateCheckResult.Failure(UpdateFailureReason.PARSE)
 
         val version = VersionComparator.normalize(tag)
-        val pageUrl = json.optString("html_url").ifBlank {
-            "https://github.com/$repository/releases/tag/$tag"
-        }
+        val pageUrl = trustedGitHubUrl(json.optString("html_url"))
+            ?: "https://github.com/$repository/releases/tag/$tag"
         val title = json.optString("name").ifBlank { version }
 
         var apkUrl: String? = null
@@ -82,7 +84,7 @@ object GitHubReleaseParser {
             for (index in 0 until assets.length()) {
                 val asset = assets.optJSONObject(index) ?: continue
                 if (asset.optString("name").endsWith(".apk", ignoreCase = true)) {
-                    apkUrl = asset.optString("browser_download_url").ifBlank { null }
+                    apkUrl = trustedGitHubUrl(asset.optString("browser_download_url"))
                     apkSha256 = parseSha256(asset.optString("digest"))
                     apkSizeBytes = asset.optLong("size", -1L).takeIf { it > 0 }
                     break
@@ -106,6 +108,24 @@ object GitHubReleaseParser {
         } else {
             UpdateCheckResult.UpToDate
         }
+    }
+
+    private fun trustedGitHubUrl(raw: String): String? {
+        val candidate = raw.trim()
+        if (candidate.isEmpty()) return null
+        val uri = try {
+            URI(candidate)
+        } catch (_: URISyntaxException) {
+            return null
+        }
+        if (!uri.scheme.equals("https", ignoreCase = true)) return null
+        if (uri.userInfo != null) return null
+        if (uri.port != -1 && uri.port != 443) return null
+        val host = uri.host?.lowercase(Locale.ROOT)?.trimEnd('.') ?: return null
+        val trusted = host == "github.com" ||
+            host.endsWith(".github.com") ||
+            host.endsWith(".githubusercontent.com")
+        return candidate.takeIf { trusted }
     }
 
     /**

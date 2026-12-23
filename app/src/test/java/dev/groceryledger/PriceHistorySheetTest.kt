@@ -97,6 +97,88 @@ class PriceHistorySheetTest {
         composeRule.onNodeWithText("1 purchase").assertExists()
     }
 
+    @Test
+    fun unitPriceToggleSwitchesStatsChartAndAxisLabels() {
+        val olderDate = today.minusDays(2)
+        runBlocking {
+            app.container.expenseRepository.add(
+                name = "Rice",
+                amountPaise = 8_000,
+                date = olderDate,
+                quantityMilli = 2_000,
+                unit = "kg",
+            )
+            app.container.expenseRepository.add(
+                name = "Rice",
+                amountPaise = 10_000,
+                date = today,
+                quantityMilli = 2_000,
+                unit = "kg",
+            )
+        }
+        openDaySheet(totalPaise = 10_000, itemCount = 1)
+        openHistory("Rice")
+
+        val includeYear = olderDate.year != today.year
+        val oldestLabel = if (includeYear) {
+            DateRanges.formatDayWithYear(olderDate)
+        } else {
+            DateRanges.formatDay(olderDate)
+        }
+        val newestLabel = if (includeYear) {
+            DateRanges.formatDayWithYear(today)
+        } else {
+            DateRanges.formatDay(today)
+        }
+
+        composeRule.onNodeWithText("Last paid ${Money.format(10_000)}").assertExists()
+        composeRule.onNodeWithContentDescription(
+            context.getString(
+                R.string.price_chart_description,
+                oldestLabel,
+                newestLabel,
+                Money.format(8_000),
+                Money.format(10_000),
+            ),
+        ).assertExists()
+        composeRule.onAllNodesWithText(oldestLabel).onFirst().assertExists()
+        composeRule.onAllNodesWithText(newestLabel).onFirst().assertExists()
+
+        composeRule.onNodeWithTag("price_mode_unit").performClick()
+        composeRule.waitForIdle()
+
+        val lastUnit = context.getString(R.string.price_history_unit_per, Money.format(5_000), "kg")
+        val prevUnit = context.getString(R.string.price_history_unit_per, Money.format(4_000), "kg")
+        val diffUnit = context.getString(R.string.price_history_unit_per, Money.format(1_000), "kg")
+        val avgUnit = context.getString(R.string.price_history_unit_per, Money.format(4_500), "kg")
+
+        composeRule.onNodeWithText(context.getString(R.string.last_paid_amount, lastUnit))
+            .assertExists()
+        composeRule.onNodeWithText(
+            context.getString(
+                R.string.price_change_up,
+                diffUnit,
+                "25.0%",
+                prevUnit,
+                DateRanges.formatDayWithYear(olderDate),
+            ),
+        ).assertExists()
+        composeRule.onNodeWithText(avgUnit).assertExists()
+        composeRule.onNodeWithContentDescription(
+            context.getString(
+                R.string.price_chart_description,
+                oldestLabel,
+                newestLabel,
+                prevUnit,
+                lastUnit,
+            ),
+        ).assertExists()
+
+        composeRule.onNodeWithTag("price_mode_total").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Last paid ${Money.format(10_000)}").assertExists()
+    }
+
     private fun seedTwoMilkPurchasesAndBread() {
         runBlocking {
             app.container.expenseRepository.add(

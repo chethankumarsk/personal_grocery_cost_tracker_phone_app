@@ -2,6 +2,7 @@ package dev.groceryledger
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import dev.groceryledger.data.backup.CsvBackupManager
 import dev.groceryledger.data.local.GroceryDatabase
 import dev.groceryledger.data.local.OfflineExpenseRepository
@@ -32,6 +33,7 @@ class AppContainer(context: Context) {
             GroceryDatabase.MIGRATION_1_2,
             GroceryDatabase.MIGRATION_2_3,
             GroceryDatabase.MIGRATION_3_4,
+            GroceryDatabase.MIGRATION_4_5,
         )
         .addCallback(GroceryDatabase.CALLBACK_SEED_CATEGORIES)
         .build()
@@ -52,6 +54,7 @@ class AppContainer(context: Context) {
     val shoppingListConverter: ShoppingListConverter = ShoppingListConverter(
         shoppingListRepository = shoppingListRepository,
         expenseRepository = expenseRepository,
+        runInTransaction = { block -> database.withTransaction { block() } },
     )
 
     val dateProvider: DateProvider = SystemDateProvider

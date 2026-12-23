@@ -118,6 +118,48 @@ class ApkDownloaderTest {
         assertNoDownloadedApk()
     }
 
+    @Test
+    fun chunkedResponseUsesExpectedSizeForProgress() {
+        val progress = mutableListOf<Int>()
+
+        val result = runBlocking {
+            downloader.download(
+                url = server.url("/app-chunked.apk"),
+                expectedSha256 = payloadSha256,
+                expectedSizeBytes = payload.size.toLong(),
+                onProgress = { progress.add(it) },
+            )
+        }
+
+        assertTrue(result is ApkDownloadResult.Success)
+        val file = (result as ApkDownloadResult.Success).file
+        assertArrayEquals(payload, file.readBytes())
+        assertTrue("Expected intermediate progress updates, got $progress", progress.any { it in 1..99 })
+        assertEquals(100, progress.last())
+    }
+
+    @Test
+    fun cleanupStaleUpdatesDeletesPartAndInvalidApk() {
+        val part = File(downloadDir, "${ApkDownloader.APK_FILE}.part").apply { writeText("partial") }
+        val apk = File(downloadDir, ApkDownloader.APK_FILE).apply { writeText("stale") }
+
+        ApkDownloader.cleanupStaleUpdates(downloadDir)
+
+        assertFalse(part.exists())
+        assertFalse(apk.exists())
+    }
+
+    @Test
+    fun cleanupStaleUpdatesKeepsValidApkAndDeletesPart() {
+        val part = File(downloadDir, "${ApkDownloader.APK_FILE}.part").apply { writeText("partial") }
+        val apk = File(downloadDir, ApkDownloader.APK_FILE).apply { writeText("valid") }
+
+        ApkDownloader.cleanupStaleUpdates(downloadDir) { true }
+
+        assertFalse(part.exists())
+        assertTrue(apk.exists())
+    }
+
     private fun assertNoDownloadedApk() {
         assertFalse(File(downloadDir, ApkDownloader.APK_FILE).exists())
         assertFalse(File(downloadDir, "${ApkDownloader.APK_FILE}.part").exists())
@@ -173,6 +215,23 @@ class ApkDownloaderTest {
                         "Connection: close\r\n\r\n").toByteArray(),
                 )
                 output.write(payload)
+            } else if (path == "/app-chunked.apk") {
+                output.write(
+                    ("HTTP/1.1 200 OK\r\n" +
+                        "Content-Type: application/octet-stream\r\n" +
+                        "Transfer-Encoding: chunked\r\n" +
+                        "Connection: close\r\n\r\n").toByteArray(),
+                )
+                var offset = 0
+                val chunkSize = 32 * 1024
+                while (offset < payload.size) {
+                    val length = minOf(chunkSize, payload.size - offset)
+                    output.write("${length.toString(16)}\r\n".toByteArray())
+                    output.write(payload, offset, length)
+                    output.write("\r\n".toByteArray())
+                    offset += length
+                }
+                output.write("0\r\n\r\n".toByteArray())
             } else {
                 output.write(
                     ("HTTP/1.1 404 Not Found\r\n" +

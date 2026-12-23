@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -66,5 +67,22 @@ class ShoppingListRepositoryTest {
         val item = repository.add("Milk", -100)
         assertEquals("Milk", item?.name)
         assertNull(item?.amountPaise)
+    }
+
+    @Test
+    fun updateItemValidatesNameDropsNonPositiveAmountAndRejectsMissingId() = runBlocking {
+        val milk = repository.add("Milk", 6_000)!!
+
+        assertFalse(repository.updateItem(milk.id, "   ", 5_000))
+        assertFalse(repository.updateItem(milk.id, "x".repeat(81), 5_000))
+        assertFalse(repository.updateItem(999_999L, "Bread", 4_000))
+
+        assertTrue(repository.updateItem(milk.id, "  Whole Milk  ", 6_500))
+        val updated = repository.observeItems().first().single()
+        assertEquals("Whole Milk", updated.name)
+        assertEquals(6_500L, updated.amountPaise)
+
+        assertTrue(repository.updateItem(milk.id, "Whole Milk", 0L))
+        assertNull(repository.observeItems().first().single().amountPaise)
     }
 }

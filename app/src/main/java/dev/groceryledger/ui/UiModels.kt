@@ -14,6 +14,35 @@ import dev.groceryledger.domain.model.WeekStart
 import java.time.LocalDate
 import java.time.YearMonth
 
+sealed interface AppScreen {
+    val key: String
+
+    data object Calendar : AppScreen {
+        override val key: String = "calendar"
+    }
+
+    data object ShoppingList : AppScreen {
+        override val key: String = "shopping"
+    }
+
+    data object Settings : AppScreen {
+        override val key: String = "settings"
+    }
+
+    data object Search : AppScreen {
+        override val key: String = "search"
+    }
+
+    companion object {
+        fun fromKey(key: String?): AppScreen = when (key) {
+            ShoppingList.key -> ShoppingList
+            Settings.key -> Settings
+            Search.key -> Search
+            else -> Calendar
+        }
+    }
+}
+
 data class CalendarDayUi(
     val date: LocalDate,
     val totalPaise: Long,
@@ -88,6 +117,7 @@ data class EditorUiState(
     val showSuggestions: Boolean = false,
     val existing: Expense? = null,
     val returnToDaySheet: Boolean = false,
+    val focusRequestId: Int = 0,
     val originalName: String = "",
     val originalAmountText: String = "",
     val originalDate: LocalDate = date,
@@ -97,7 +127,12 @@ data class EditorUiState(
 ) {
     val isDirty: Boolean
         get() = when (mode) {
-            EditorMode.ADD -> name.isNotBlank() || amountText.isNotBlank()
+            EditorMode.ADD ->
+                name.isNotBlank() ||
+                    amountText.isNotBlank() ||
+                    quantityText.isNotBlank() ||
+                    category != originalCategory ||
+                    date != originalDate
             EditorMode.EDIT ->
                 name != originalName ||
                     amountText != originalAmountText ||

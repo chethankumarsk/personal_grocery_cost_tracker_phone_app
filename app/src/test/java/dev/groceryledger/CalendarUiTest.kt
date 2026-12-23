@@ -2,6 +2,7 @@ package dev.groceryledger
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Rule
@@ -39,5 +40,13 @@ class CalendarUiTest {
         composeRule.onNodeWithText("Export CSV").assertExists()
         composeRule.onNodeWithText("Delete all data").assertExists()
         composeRule.onNodeWithText("Check for updates").assertExists()
+    }
+
+    @Test
+    fun opensItemSearch() {
+        composeRule.onNodeWithContentDescription("Search items").performClick()
+        composeRule.onNodeWithTag("search_items_input").assertExists()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithText("Grocery Ledger").assertExists()
     }
 }

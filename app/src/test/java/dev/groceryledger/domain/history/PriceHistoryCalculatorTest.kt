@@ -1,7 +1,10 @@
 package dev.groceryledger.domain.history
 
 import dev.groceryledger.domain.model.Expense
+import dev.groceryledger.domain.model.QuantityUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -139,5 +142,70 @@ class PriceHistoryCalculatorTest {
         assertEquals(PriceHistoryCalculator.MAX_CHART_POINTS, chart.size)
         assertEquals(points.last(), chart.first())
         assertEquals(points.first(), chart.last())
+    }
+
+    @Test
+    fun unitPriceHistoryIsNullWhenNoEntryHasQuantity() {
+        val history = PriceHistoryCalculator.build("Milk", listOf(point(0, 6_000)))
+
+        assertNull(history.unitPriceHistory)
+    }
+
+    @Test
+    fun unitPriceHistoryNormalizesWithinTheLatestDimension() {
+        val points = listOf(
+            // Newest entry has no quantity so dimension falls back to the latest unit-priced row.
+            point(0, 9_000, "Rice"),
+            PricePoint(point(1, 5_000, "Rice").expense.copy(quantityMilli = 500_000, unit = "g")),
+            // Different dimension is excluded.
+            PricePoint(point(2, 6_000, "Rice").expense.copy(quantityMilli = 1_000, unit = "L")),
+            PricePoint(point(3, 8_000, "Rice").expense.copy(quantityMilli = 2_000, unit = "kg")),
+        )
+
+        val history = PriceHistoryCalculator.build("Rice", points)
+        val unitHistory = history.unitPriceHistory
+
+        assertNotNull(unitHistory)
+        unitHistory!!
+        assertEquals(QuantityUnit.Dimension.WEIGHT, unitHistory.dimension)
+        assertEquals("kg", unitHistory.priceUnitLabel)
+        assertTrue(unitHistory.isChartable)
+        assertEquals(listOf(10_000L, 4_000L), unitHistory.points.map { it.unitPricePaise })
+        assertEquals(2, unitHistory.stats.count)
+        assertEquals(10_000L, unitHistory.stats.latestPaise)
+        assertEquals(4_000L, unitHistory.stats.previousPaise)
+        assertEquals(6_000L, unitHistory.stats.changePaise)
+        assertEquals(1_500L, unitHistory.stats.changePercentTenths)
+        assertEquals(7_000L, unitHistory.stats.averagePaise)
+        assertEquals(4_000L, unitHistory.stats.minPaise)
+        assertEquals(10_000L, unitHistory.stats.maxPaise)
+    }
+
+    @Test
+    fun singleUnitPricedEntryIsNotChartable() {
+        val points = listOf(
+            PricePoint(point(0, 6_000, "Milk").expense.copy(quantityMilli = 1_000, unit = "L")),
+        )
+
+        val unitHistory = PriceHistoryCalculator.build("Milk", points).unitPriceHistory!!
+
+        assertEquals(QuantityUnit.Dimension.VOLUME, unitHistory.dimension)
+        assertEquals("L", unitHistory.priceUnitLabel)
+        assertFalse(unitHistory.isChartable)
+        assertEquals(1, unitHistory.stats.count)
+        assertNull(unitHistory.stats.previousPaise)
+    }
+
+    @Test
+    fun unitPriceChartSamplingIsChronologicalAndKeepsEnds() {
+        val points = (0L..299L).map {
+            UnitPricePoint(point(it, 6_000 + it).expense, unitPricePaise = 6_000 + it)
+        }
+
+        val sampled = PriceHistoryCalculator.sampleUnitPricesForChart(points)
+
+        assertEquals(PriceHistoryCalculator.MAX_CHART_POINTS, sampled.size)
+        assertEquals(points.last(), sampled.first())
+        assertEquals(points.first(), sampled.last())
     }
 }

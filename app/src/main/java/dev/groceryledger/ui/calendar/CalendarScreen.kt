@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -48,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -62,6 +67,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,6 +98,7 @@ fun CalendarScreen(
     onAdd: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenShoppingList: () -> Unit,
+    onOpenSearch: () -> Unit = {},
     onCloseDaySheet: () -> Unit,
     onAddFromDay: () -> Unit,
     onEditEntry: (dev.groceryledger.domain.model.Expense) -> Unit,
@@ -104,8 +111,20 @@ fun CalendarScreen(
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
+                title = {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 actions = {
+                    IconButton(onClick = onOpenSearch) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = stringResource(R.string.search_items),
+                        )
+                    }
                     IconButton(onClick = onOpenShoppingList) {
                         Icon(
                             imageVector = Icons.Default.ShoppingCart,
@@ -178,6 +197,8 @@ fun CalendarScreen(
             CategoryBreakdown(
                 totals = state.categoryTotals,
                 monthLabel = DateRanges.formatMonthTitle(state.visibleMonth),
+                selectedFilter = state.categoryFilter,
+                onSelectCategory = onCategoryFilterChange,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -187,6 +208,9 @@ fun CalendarScreen(
 
             MonthGrid(
                 days = state.days,
+                canGoNext = state.visibleMonth.isBefore(YearMonth.from(state.today)),
+                onPreviousMonth = onPreviousMonth,
+                onNextMonth = onNextMonth,
                 onSelectDate = onSelectDate,
             )
 
@@ -415,6 +439,9 @@ private fun BudgetSpentOf(spentPaise: Long, budgetPaise: Long) {
 /** Font scale at which side-by-side rows no longer fit and have to stack. */
 private const val LARGE_TEXT_SCALE = 1.5f
 
+/** Horizontal drag distance required to navigate to the previous or next month. */
+private val MONTH_SWIPE_THRESHOLD = 72.dp
+
 @Composable
 private fun CategoryFilterRow(
     categories: List<String>,
@@ -470,12 +497,26 @@ private fun CategoryFilterRow(
 private fun CategoryBreakdown(
     totals: List<CategoryTotal>,
     monthLabel: String,
+    selectedFilter: String?,
+    onSelectCategory: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val toggleLabel = stringResource(
         if (expanded) R.string.category_breakdown_hide else R.string.category_breakdown_show,
     )
+    // Always sum the unfiltered category totals so percentages stay accurate while filtered.
+    val monthTotalPaise = remember(totals) { totals.sumOf { it.totalPaise } }
+    val subtitle = if (selectedFilter != null) {
+        val selectedLabel = if (selectedFilter == Categories.UNCATEGORIZED) {
+            stringResource(R.string.category_uncategorized)
+        } else {
+            selectedFilter
+        }
+        stringResource(R.string.category_breakdown_filtered, selectedLabel)
+    } else {
+        monthLabel
+    }
 
     Surface(
         modifier = modifier,
@@ -500,7 +541,7 @@ private fun CategoryBreakdown(
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Text(
-                        text = monthLabel,
+                        text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         modifier = Modifier.padding(top = 2.dp),
@@ -528,20 +569,55 @@ private fun CategoryBreakdown(
                     )
                 } else {
                     totals.forEach { total ->
+                        val displayLabel = if (total.name == Categories.UNCATEGORIZED) {
+                            stringResource(R.string.category_uncategorized)
+                        } else {
+                            total.name
+                        }
+                        val isSelected = selectedFilter == total.name
+                        val sharePercent = if (monthTotalPaise > 0L) {
+                            (((total.totalPaise * 100L) + monthTotalPaise / 2L) / monthTotalPaise)
+                                .toInt()
+                        } else {
+                            0
+                        }
+                        val rowBackground = if (isSelected) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            Color.Transparent
+                        }
+                        val rowContentColor = if (isSelected) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(rowBackground)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = stringResource(
+                                        R.string.category_filter_tap_hint,
+                                        displayLabel,
+                                    ),
+                                ) {
+                                    onSelectCategory(if (isSelected) null else total.name)
+                                }
+                                .semantics { selected = isSelected }
+                                .testTag("breakdown_category_${total.name}")
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (total.name == Categories.UNCATEGORIZED) {
-                                        stringResource(R.string.category_uncategorized)
-                                    } else {
-                                        total.name
-                                    },
+                                    text = displayLabel,
                                     style = MaterialTheme.typography.bodyLarge,
+                                    color = rowContentColor,
                                 )
                                 Text(
                                     text = pluralStringResource(
@@ -550,15 +626,27 @@ private fun CategoryBreakdown(
                                         total.itemCount,
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    color = rowContentColor.copy(alpha = 0.7f),
                                 )
                             }
-                            Text(
-                                text = Money.format(total.totalPaise),
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = Money.format(total.totalPaise),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = rowContentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.category_share_percent,
+                                        sharePercent,
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = rowContentColor.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
@@ -624,9 +712,37 @@ private fun WeekdayHeader(weekStart: dev.groceryledger.domain.model.WeekStart) {
 @Composable
 private fun MonthGrid(
     days: List<CalendarDayUi>,
+    canGoNext: Boolean,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
     onSelectDate: (java.time.LocalDate) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    val swipeThresholdPx = with(LocalDensity.current) { MONTH_SWIPE_THRESHOLD.toPx() }
+    val currentCanGoNext by rememberUpdatedState(canGoNext)
+    val currentOnPreviousMonth by rememberUpdatedState(onPreviousMonth)
+    val currentOnNextMonth by rememberUpdatedState(onNextMonth)
+    val currentSwipeThresholdPx by rememberUpdatedState(swipeThresholdPx)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                var totalDragX = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { totalDragX = 0f },
+                    onDragCancel = { totalDragX = 0f },
+                    onHorizontalDrag = { _, dragAmount -> totalDragX += dragAmount },
+                    onDragEnd = {
+                        when {
+                            totalDragX >= currentSwipeThresholdPx -> currentOnPreviousMonth()
+                            totalDragX <= -currentSwipeThresholdPx && currentCanGoNext ->
+                                currentOnNextMonth()
+                        }
+                        totalDragX = 0f
+                    },
+                )
+            },
+    ) {
         days.chunked(7).forEach { week ->
             Row(modifier = Modifier.fillMaxWidth()) {
                 week.forEach { day ->
@@ -642,11 +758,12 @@ private fun MonthGrid(
 }
 
 @Composable
-private fun DayCell(
+internal fun DayCell(
     day: CalendarDayUi,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val useDotIndicator = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
     val shape = RoundedCornerShape(12.dp)
     val isDimmed = !day.isCurrentMonth || day.isFuture
     val backgroundColor = when {
@@ -709,19 +826,36 @@ private fun DayCell(
             color = contentColor,
         )
         if (day.totalPaise > 0) {
-            Text(
-                text = Money.formatCompact(day.totalPaise),
-                fontSize = 8.sp,
-                lineHeight = 10.sp,
-                color = if (day.isSelected) {
-                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 1.dp),
-            )
+            if (useDotIndicator) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 3.dp)
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (day.isSelected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                        )
+                        .testTag("calendar_day_dot"),
+                )
+            } else {
+                Text(
+                    text = Money.formatCompact(day.totalPaise),
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    color = if (day.isSelected) {
+                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp),
+                )
+            }
         }
     }
 }

@@ -3,12 +3,16 @@ package dev.groceryledger
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import dev.groceryledger.domain.date.DateRanges
@@ -94,6 +98,47 @@ class CategoryFilterUiTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("₹80").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test
+    fun categoryBreakdownShowsPercentShareAndTogglesFilter() {
+        runBlocking {
+            app.container.expenseRepository.add("Milk", 6_000, today)
+            app.container.expenseRepository.add(
+                "Chips",
+                2_000,
+                today,
+                category = "Snacks & Beverages",
+            )
+        }
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("₹80").fetchSemanticsNodes().size >= 3
+        }
+
+        composeRule.onNodeWithText("By category").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("75%").assertExists()
+        composeRule.onNodeWithText("25%").assertExists()
+
+        val uncategorizedRow = composeRule.onNodeWithTag("breakdown_category_Uncategorized")
+        uncategorizedRow.performScrollTo().performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("₹80").fetchSemanticsNodes().isEmpty()
+        }
+        uncategorizedRow.assertIsSelected()
+        composeRule.onNodeWithText("Filtered: Uncategorized").assertExists()
+        // Shares remain based on the unfiltered monthly total.
+        composeRule.onNodeWithText("75%").assertExists()
+        composeRule.onNodeWithText("25%").assertExists()
+
+        uncategorizedRow.performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("₹80").fetchSemanticsNodes().size >= 3
+        }
+        uncategorizedRow.assertIsNotSelected()
     }
 
     private fun openDaySheet(totalPaise: Long, itemCount: Int) {

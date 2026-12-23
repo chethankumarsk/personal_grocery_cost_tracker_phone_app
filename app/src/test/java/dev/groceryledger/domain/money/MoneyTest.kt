@@ -11,6 +11,10 @@ class MoneyTest {
         assertEquals("₹60", Money.format(6_000))
         assertEquals("₹60.50", Money.format(6_050))
         assertEquals("₹0", Money.format(0))
+        assertEquals("-₹60", Money.format(-6_000))
+        assertEquals("-₹60.50", Money.format(-6_050))
+        assertEquals("-₹0.01", Money.format(-1))
+        assertEquals("-₹92,23,37,20,36,85,47,758.08", Money.format(Long.MIN_VALUE))
     }
 
     @Test
@@ -33,8 +37,13 @@ class MoneyTest {
     @Test
     fun formatsCompactAmountsForCells() {
         assertEquals("₹850", Money.formatCompact(85_000))
+        assertEquals("₹1k", Money.formatCompact(99_950))
         assertEquals("₹1.2k", Money.formatCompact(123_400))
+        assertEquals("₹99.9k", Money.formatCompact(9_994_949))
+        assertEquals("₹1L", Money.formatCompact(9_995_000))
         assertEquals("₹1.3L", Money.formatCompact(12_500_000))
+        assertEquals("₹99.9L", Money.formatCompact(999_499_949))
+        assertEquals("₹1Cr", Money.formatCompact(999_500_000))
         assertEquals("₹1.2Cr", Money.formatCompact(1_234_567_890))
         assertEquals("₹1k", Money.formatCompact(100_000))
     }

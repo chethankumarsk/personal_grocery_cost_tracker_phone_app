@@ -3,7 +3,6 @@ package dev.groceryledger.data.update
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.content.pm.Signature
 import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
 import java.io.File
@@ -41,7 +40,7 @@ class ApkVerifier(
             PackageManager.GET_SIGNATURES
         }
         val packageManager = context.packageManager
-        val archive = packageManager.getPackageArchiveInfo(apk.absolutePath, flags)
+        val archive = getPackageArchiveInfo(packageManager, apk.absolutePath, flags)
             ?: return ApkVerification.Invalid(ApkVerificationFailure.UNREADABLE)
 
         if (archive.packageName != expectedPackageName) {
@@ -51,40 +50,100 @@ class ApkVerifier(
             return ApkVerification.Invalid(ApkVerificationFailure.NOT_NEWER)
         }
 
-        val archiveSigners = signerDigests(archive, includeHistory = false)
+        val archiveSigners = extractSigners(archive)
         val installed = runCatching {
-            packageManager.getPackageInfo(expectedPackageName, flags)
+            getPackageInfo(packageManager, expectedPackageName, flags)
         }.getOrNull() ?: return ApkVerification.Invalid(ApkVerificationFailure.UNREADABLE)
-        val installedSigners = signerDigests(installed, includeHistory = true)
+        val installedSigners = extractSigners(installed)
 
-        if (archiveSigners.isEmpty() || installedSigners.isEmpty()) {
+        if (archiveSigners.current.isEmpty() || installedSigners.current.isEmpty()) {
             return ApkVerification.Invalid(ApkVerificationFailure.SIGNATURE_MISMATCH)
         }
-        return if (archiveSigners.any { it in installedSigners }) {
+        val matches = if (installedSigners.hasMultipleSigners) {
+            archiveSigners.current == installedSigners.current
+        } else {
+            !archiveSigners.hasMultipleSigners &&
+                installedSigners.current.all { it in archiveSigners.lineage }
+        }
+        return if (matches) {
             ApkVerification.Valid
         } else {
             ApkVerification.Invalid(ApkVerificationFailure.SIGNATURE_MISMATCH)
         }
     }
 
+    private fun getPackageArchiveInfo(
+        packageManager: PackageManager,
+        archivePath: String,
+        flags: Int,
+    ): PackageInfo? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        packageManager.getPackageArchiveInfo(
+            archivePath,
+            PackageManager.PackageInfoFlags.of(flags.toLong()),
+        )
+    } else {
+        @Suppress("DEPRECATION")
+        packageManager.getPackageArchiveInfo(archivePath, flags)
+    }
+
+    private fun getPackageInfo(
+        packageManager: PackageManager,
+        packageName: String,
+        flags: Int,
+    ): PackageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        packageManager.getPackageInfo(
+            packageName,
+            PackageManager.PackageInfoFlags.of(flags.toLong()),
+        )
+    } else {
+        @Suppress("DEPRECATION")
+        packageManager.getPackageInfo(packageName, flags)
+    }
+
     /**
-     * Archive APKs expose only their current signers. The installed package additionally
-     * reports its rotation history, so an update signed with the rotated key still matches.
+     * On API 28+, an updated APK carries its current signers in `apkContentsSigners` and,
+     * after key rotation, its past signing certificates in `signingCertificateHistory`.
+     * Comparing the installed app's current signers against the archive's current signers
+     * (exact match for multiple signers) or lineage (for single-signer / rotated keys)
+     * accepts legitimate forward key rotation while rejecting reverted or unrelated keys.
      */
-    private fun signerDigests(info: PackageInfo, includeHistory: Boolean): Set<String> {
-        val signatures: Array<Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val signingInfo = info.signingInfo ?: return emptySet()
-            if (includeHistory) {
-                signingInfo.signingCertificateHistory
+    private fun extractSigners(info: PackageInfo): SignerSet {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo
+                ?: return SignerSet(emptySet(), emptySet(), hasMultipleSigners = false)
+            val current = (signingInfo.apkContentsSigners ?: emptyArray())
+                .map { it.toByteArray().sha256() }
+                .toSet()
+            val past = if (signingInfo.hasPastSigningCertificates()) {
+                (signingInfo.signingCertificateHistory ?: emptyArray())
+                    .map { it.toByteArray().sha256() }
+                    .toSet()
             } else {
-                signingInfo.apkContentsSigners
+                emptySet()
             }
+            return SignerSet(
+                current = current,
+                lineage = current + past,
+                hasMultipleSigners = signingInfo.hasMultipleSigners(),
+            )
         } else {
             @Suppress("DEPRECATION")
-            info.signatures ?: emptyArray()
+            val current = (info.signatures ?: emptyArray())
+                .map { it.toByteArray().sha256() }
+                .toSet()
+            return SignerSet(
+                current = current,
+                lineage = current,
+                hasMultipleSigners = current.size > 1,
+            )
         }
-        return signatures.map { it.toByteArray().sha256() }.toSet()
     }
+
+    private data class SignerSet(
+        val current: Set<String>,
+        val lineage: Set<String>,
+        val hasMultipleSigners: Boolean,
+    )
 
     private fun ByteArray.sha256(): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(this)

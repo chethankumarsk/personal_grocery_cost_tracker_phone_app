@@ -82,6 +82,7 @@ class ApkDownloader(
             if (declaredSize > MAX_APK_BYTES) {
                 return@withContext ApkDownloadResult.Failure(ApkDownloadFailure.TOO_LARGE)
             }
+            val progressTotal = declaredSize.takeIf { it > 0 } ?: expectedSizeBytes ?: -1L
 
             val digest = MessageDigest.getInstance("SHA-256")
             var total = 0L
@@ -104,8 +105,8 @@ class ApkDownloader(
                         digest.update(buffer, 0, read)
                         output.write(buffer, 0, read)
 
-                        if (declaredSize > 0) {
-                            val percent = ((total * 100) / declaredSize).toInt().coerceIn(0, 100)
+                        if (progressTotal > 0) {
+                            val percent = ((total * 100) / progressTotal).toInt().coerceIn(0, 100)
                             if (percent != lastPercent) {
                                 lastPercent = percent
                                 onProgress(percent)
@@ -130,7 +131,15 @@ class ApkDownloader(
             }
 
             if (!temp.renameTo(target)) {
-                temp.copyTo(target, overwrite = true)
+                try {
+                    temp.copyTo(target, overwrite = true)
+                } catch (_: IOException) {
+                    target.delete()
+                    return@withContext ApkDownloadResult.Failure(ApkDownloadFailure.STORAGE)
+                } catch (error: Throwable) {
+                    target.delete()
+                    throw error
+                }
                 temp.delete()
             }
             onProgress(100)
@@ -162,5 +171,23 @@ class ApkDownloader(
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 60_000
         private val HEX_DIGITS = "0123456789abcdef".toCharArray()
+
+        /**
+         * Deletes any leftover partial download and removes a cached APK unless [isUpdateValid]
+         * confirms it is still a valid update to install.
+         */
+        fun cleanupStaleUpdates(
+            downloadDir: File,
+            isUpdateValid: (File) -> Boolean = { false },
+        ) {
+            if (!downloadDir.isDirectory) return
+            val part = File(downloadDir, "$APK_FILE.part")
+            if (part.exists()) part.delete()
+
+            val apk = File(downloadDir, APK_FILE)
+            if (apk.exists() && !isUpdateValid(apk)) {
+                apk.delete()
+            }
+        }
     }
 }

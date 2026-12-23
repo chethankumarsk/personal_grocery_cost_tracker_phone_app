@@ -121,6 +121,141 @@ class GroceryDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migrationFrom4To5BackfillsCatalogAndAddsIndices() {
+        helper.createDatabase(TEST_DB, 4).use { database ->
+            database.execSQL(
+                """
+                INSERT INTO expenses
+                    (entry_uid, name, name_normalized, amount_paise, expense_date,
+                     created_at, updated_at, category, quantity_milli, unit)
+                VALUES
+                    ('44444444-4444-4444-4444-444444444441', 'Milk', 'milk', 6000, 20320,
+                     1000, 1000, 'Other', 1000, 'L'),
+                    ('44444444-4444-4444-4444-444444444442', 'Milk', 'milk', 3200, 20328,
+                     2000, 2000, 'Dairy', 500, 'ml'),
+                    ('44444444-4444-4444-4444-444444444443', 'Soap', 'soap', 4000, 20328,
+                     3000, 3000, 'Household', NULL, NULL)
+                """.trimIndent(),
+            )
+            database.execSQL(
+                """
+                INSERT INTO item_catalog
+                    (name, name_normalized, last_price_paise, last_expense_date, usage_count, last_used_at)
+                VALUES
+                    ('Milk', 'milk', 3200, 20328, 2, 2000),
+                    ('Soap', 'soap', 4000, 20328, 1, 3000),
+                    ('Orphan', 'orphan', 1000, 20300, 1, 500)
+                """.trimIndent(),
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            TEST_DB,
+            5,
+            true,
+            GroceryDatabase.MIGRATION_4_5,
+        )
+
+        migrated.query(
+            """
+            SELECT name_normalized, last_category, last_quantity_milli, last_unit
+            FROM item_catalog
+            ORDER BY name_normalized
+            """.trimIndent(),
+        ).use { cursor ->
+            assertTrue(cursor.moveToNext())
+            assertEquals("milk", cursor.getString(0))
+            assertEquals("Dairy", cursor.getString(1))
+            assertEquals(500L, cursor.getLong(2))
+            assertEquals("ml", cursor.getString(3))
+
+            assertTrue(cursor.moveToNext())
+            assertEquals("orphan", cursor.getString(0))
+            assertEquals(Categories.UNCATEGORIZED, cursor.getString(1))
+            assertTrue(cursor.isNull(2))
+            assertTrue(cursor.isNull(3))
+
+            assertTrue(cursor.moveToNext())
+            assertEquals("soap", cursor.getString(0))
+            assertEquals("Household", cursor.getString(1))
+            assertTrue(cursor.isNull(2))
+            assertTrue(cursor.isNull(3))
+        }
+
+        val indexNames = mutableSetOf<String>()
+        migrated.query("PRAGMA index_list('expenses')").use { cursor ->
+            while (cursor.moveToNext()) indexNames.add(cursor.getString(1))
+        }
+        assertTrue(indexNames.contains("index_expenses_name_normalized_expense_date_created_at_id"))
+        assertTrue(indexNames.contains("index_expenses_expense_date_category"))
+    }
+
+    @Test
+    fun migrationFrom1To5PreservesDataAcrossAllMigrations() {
+        helper.createDatabase(TEST_DB, 1).use { database ->
+            database.execSQL(
+                """
+                INSERT INTO expenses
+                    (entry_uid, name, name_normalized, amount_paise, expense_date, created_at, updated_at)
+                VALUES
+                    ('55555555-5555-5555-5555-555555555555', 'Rice', 'rice', 9000, 20328, 1000, 1000)
+                """.trimIndent(),
+            )
+            database.execSQL(
+                """
+                INSERT INTO item_catalog
+                    (name, name_normalized, last_price_paise, last_expense_date, usage_count, last_used_at)
+                VALUES
+                    ('Rice', 'rice', 9000, 20328, 1, 1000)
+                """.trimIndent(),
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            TEST_DB,
+            5,
+            true,
+            GroceryDatabase.MIGRATION_1_2,
+            GroceryDatabase.MIGRATION_2_3,
+            GroceryDatabase.MIGRATION_3_4,
+            GroceryDatabase.MIGRATION_4_5,
+        )
+
+        migrated.query(
+            "SELECT name, amount_paise, category, quantity_milli, unit FROM expenses",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Rice", cursor.getString(0))
+            assertEquals(9_000L, cursor.getLong(1))
+            assertEquals(Categories.UNCATEGORIZED, cursor.getString(2))
+            assertTrue(cursor.isNull(3))
+            assertTrue(cursor.isNull(4))
+        }
+
+        migrated.query(
+            "SELECT name, last_category, last_quantity_milli, last_unit FROM item_catalog",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Rice", cursor.getString(0))
+            assertEquals(Categories.UNCATEGORIZED, cursor.getString(1))
+            assertTrue(cursor.isNull(2))
+            assertTrue(cursor.isNull(3))
+        }
+
+        migrated.query("SELECT COUNT(*) FROM shopping_items").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(0, cursor.getInt(0))
+        }
+
+        val indexNames = mutableSetOf<String>()
+        migrated.query("PRAGMA index_list('expenses')").use { cursor ->
+            while (cursor.moveToNext()) indexNames.add(cursor.getString(1))
+        }
+        assertTrue(indexNames.contains("index_expenses_name_normalized_expense_date_created_at_id"))
+        assertTrue(indexNames.contains("index_expenses_expense_date_category"))
+    }
+
     private companion object {
         const val TEST_DB = "migration-test.db"
     }

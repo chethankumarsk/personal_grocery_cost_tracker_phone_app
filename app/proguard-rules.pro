@@ -1,1 +1,3 @@
-# Keep this file for future release rules. Minification is intentionally disabled in v1.
+# Room, DataStore, Compose, and Kotlin coroutines ship their own consumer ProGuard rules.
+# AppWidgetProvider receivers are instantiated by name from AndroidManifest.xml.
+-keep class dev.groceryledger.widget.GroceryWidgetProvider { *; }

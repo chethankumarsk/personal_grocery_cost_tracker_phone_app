@@ -3,6 +3,7 @@ package dev.groceryledger
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -117,6 +118,27 @@ class EntrySheetStateTest {
         composeRule.onAllNodesWithText("Add entry").assertCountEquals(1)
         composeRule.onAllNodesWithTag("entry_name").assertCountEquals(1)
         composeRule.onNodeWithTag("entry_name").assertTextContains("")
+        composeRule.onNodeWithTag("entry_name").assertIsFocused()
+    }
+
+    @Test
+    fun saveAndAddAnotherReturnsFocusToItemName() {
+        composeRule.onNodeWithContentDescription("Add item").performClick()
+        composeRule.onNodeWithTag("entry_name").performTextInput("Milk")
+        composeRule.onNodeWithTag("entry_amount").performTextInput("60")
+        composeRule.onNodeWithTag("entry_amount").assertIsFocused()
+        composeRule.onNodeWithTag("entry_name").assertIsNotFocused()
+
+        composeRule.onNodeWithText("Save & add another")
+            .performSemanticsAction(SemanticsActions.OnClick)
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runBlocking { app.container.expenseRepository.all().isNotEmpty() }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("entry_name").assertTextContains("")
+        composeRule.onNodeWithTag("entry_name").assertIsFocused()
     }
 
     @Test

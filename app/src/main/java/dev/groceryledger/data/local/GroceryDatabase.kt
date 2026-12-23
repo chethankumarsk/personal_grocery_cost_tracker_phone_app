@@ -5,6 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.groceryledger.domain.model.Categories
+import java.util.Locale
 
 @Database(
     entities = [
@@ -13,7 +14,7 @@ import dev.groceryledger.domain.model.Categories
         CategoryEntity::class,
         ShoppingItemEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class GroceryDatabase : RoomDatabase() {
@@ -53,7 +54,7 @@ abstract class GroceryDatabase : RoomDatabase() {
                     db.execSQL(
                         "INSERT OR IGNORE INTO categories (name, name_normalized, sort_order, is_preset) " +
                             "VALUES (?, ?, ?, 1)",
-                        arrayOf(preset, preset.lowercase(), index),
+                        arrayOf<Any>(preset, preset.lowercase(Locale.ROOT), index),
                     )
                 }
             }
@@ -94,7 +95,56 @@ abstract class GroceryDatabase : RoomDatabase() {
             }
         }
 
-        /** Room needs a v2 schema for a fresh install; the presets are inserted on create. */
+        /**
+         * v4 -> v5: caches latest category, quantity and unit on `item_catalog` and adds
+         * composite indices on `expenses` for price-history and filtered range queries.
+         * Additive only; existing rows are backfilled from their latest expense.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE item_catalog ADD COLUMN last_category TEXT NOT NULL " +
+                        "DEFAULT '${Categories.UNCATEGORIZED}'",
+                )
+                db.execSQL("ALTER TABLE item_catalog ADD COLUMN last_quantity_milli INTEGER")
+                db.execSQL("ALTER TABLE item_catalog ADD COLUMN last_unit TEXT")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS " +
+                        "index_expenses_name_normalized_expense_date_created_at_id " +
+                        "ON expenses (name_normalized, expense_date, created_at, id)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_expenses_expense_date_category " +
+                        "ON expenses (expense_date, category)",
+                )
+                db.execSQL(
+                    """
+                    UPDATE item_catalog
+                    SET last_category = COALESCE(
+                            (SELECT e.category FROM expenses e
+                             WHERE e.name_normalized = item_catalog.name_normalized
+                             ORDER BY e.expense_date DESC, e.created_at DESC, e.id DESC
+                             LIMIT 1),
+                            '${Categories.UNCATEGORIZED}'
+                        ),
+                        last_quantity_milli = (
+                            SELECT e.quantity_milli FROM expenses e
+                            WHERE e.name_normalized = item_catalog.name_normalized
+                            ORDER BY e.expense_date DESC, e.created_at DESC, e.id DESC
+                            LIMIT 1
+                        ),
+                        last_unit = (
+                            SELECT e.unit FROM expenses e
+                            WHERE e.name_normalized = item_catalog.name_normalized
+                            ORDER BY e.expense_date DESC, e.created_at DESC, e.id DESC
+                            LIMIT 1
+                        )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        /** Room needs a v2+ schema for a fresh install; the presets are inserted on create. */
         val CALLBACK_SEED_CATEGORIES = object : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
                 super.onCreate(db)
@@ -102,7 +152,7 @@ abstract class GroceryDatabase : RoomDatabase() {
                     db.execSQL(
                         "INSERT OR IGNORE INTO categories (name, name_normalized, sort_order, is_preset) " +
                             "VALUES (?, ?, ?, 1)",
-                        arrayOf(preset, preset.lowercase(), index),
+                        arrayOf<Any>(preset, preset.lowercase(Locale.ROOT), index),
                     )
                 }
             }

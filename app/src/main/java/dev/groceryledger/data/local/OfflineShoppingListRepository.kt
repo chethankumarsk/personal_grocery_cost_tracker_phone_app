@@ -25,6 +25,16 @@ class OfflineShoppingListRepository(
         return toDomain(entity.copy(id = id))
     }
 
+    override suspend fun updateItem(id: Long, name: String, amountPaise: Long?): Boolean {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || trimmed.length > MAX_NAME_LENGTH) return false
+        return dao.update(
+            id = id,
+            name = trimmed,
+            amountPaise = amountPaise?.takeIf { it > 0L },
+        ) > 0
+    }
+
     override suspend fun setChecked(id: Long, checked: Boolean) = dao.setChecked(id, checked)
 
     override suspend fun delete(id: Long) = dao.delete(id)

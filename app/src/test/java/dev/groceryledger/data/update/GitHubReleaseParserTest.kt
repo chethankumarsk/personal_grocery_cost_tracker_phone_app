@@ -117,5 +117,71 @@ class GitHubReleaseParserTest {
         val release = (result as UpdateCheckResult.UpdateAvailable).release
         assertNull(release.apkUrl)
         assertEquals("1.1.0", release.title)
+        assertEquals("https://github.com/example/repo/releases/tag/v1.1.0", release.pageUrl)
+    }
+
+    @Test
+    fun rejectsInsecureOrUntrustedUrlsAndFallsBackForPageUrl() {
+        val cases = listOf(
+            "http://github.com/example/repo/releases/tag/v1.1.0" to
+                "http://github.com/example/repo/releases/download/v1.1.0/app.apk",
+            "https://evil.example/release" to
+                "https://evil-github.com/example/repo/app.apk",
+            "https://github.com.evil.example/release" to
+                "https://github.com@evil.example/app.apk",
+            "https://user@github.com/example/repo/releases/tag/v1.1.0" to
+                "https://github.com:8443/example/repo/releases/download/v1.1.0/app.apk",
+            "not a valid url" to "ftp://objects.githubusercontent.com/app.apk",
+        )
+
+        for ((htmlUrl, apkUrl) in cases) {
+            val json = """
+                {
+                  "tag_name": "v1.1.0",
+                  "html_url": "$htmlUrl",
+                  "assets": [
+                    {
+                      "name": "app.apk",
+                      "browser_download_url": "$apkUrl"
+                    }
+                  ]
+                }
+            """.trimIndent()
+            val release = (
+                GitHubReleaseParser.parse(json, currentVersion = "1.0.0", repository = "example/repo")
+                    as UpdateCheckResult.UpdateAvailable
+                ).release
+
+            assertEquals(
+                "html_url=$htmlUrl",
+                "https://github.com/example/repo/releases/tag/v1.1.0",
+                release.pageUrl,
+            )
+            assertNull("browser_download_url=$apkUrl", release.apkUrl)
+        }
+    }
+
+    @Test
+    fun acceptsGitHubUserContentSubdomainApkUrl() {
+        val url = "https://objects.githubusercontent.com/github-production-release-asset/app.apk"
+        val json = """
+            {
+              "tag_name": "v1.1.0",
+              "html_url": "https://github.com/example/repo/releases/tag/v1.1.0",
+              "assets": [
+                {
+                  "name": "app.apk",
+                  "browser_download_url": "$url"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val release = (
+            GitHubReleaseParser.parse(json, currentVersion = "1.0.0", repository = "example/repo")
+                as UpdateCheckResult.UpdateAvailable
+            ).release
+
+        assertEquals(url, release.apkUrl)
     }
 }

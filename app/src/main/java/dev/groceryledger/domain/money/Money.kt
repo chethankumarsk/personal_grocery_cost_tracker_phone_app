@@ -1,6 +1,7 @@
 package dev.groceryledger.domain.money
 
 import java.math.BigDecimal
+import kotlin.math.abs
 
 sealed interface MoneyParseResult {
     data class Valid(val paise: Long) : MoneyParseResult
@@ -38,13 +39,15 @@ object Money {
 
     /** Exact display amount with Indian digit grouping, e.g. ₹1,23,456.78. */
     fun format(paise: Long): String {
-        val rupees = paise / 100
-        val fraction = paise % 100
+        val negative = paise < 0
+        val rupees = abs(paise / 100)
+        val fraction = abs(paise % 100)
         val grouped = groupIndian(rupees)
+        val prefix = if (negative) "-₹" else "₹"
         return if (fraction == 0L) {
-            "₹$grouped"
+            "$prefix$grouped"
         } else {
-            "₹$grouped.${fraction.toString().padStart(2, '0')}"
+            "$prefix$grouped.${fraction.toString().padStart(2, '0')}"
         }
     }
 
@@ -66,9 +69,12 @@ object Money {
     fun formatCompact(paise: Long): String {
         val rupees = (paise + 50) / 100
         return when {
-            rupees >= 10_000_000 -> "₹${formatTenths((rupees + 500_000) / 1_000_000)}Cr"
-            rupees >= 100_000 -> "₹${formatTenths((rupees + 5_000) / 10_000)}L"
-            rupees >= 1_000 -> "₹${formatTenths((rupees + 50) / 100)}k"
+            rupees >= 10_000_000 || (rupees + 5_000) / 10_000 >= 1_000 ->
+                "₹${formatTenths((rupees + 500_000) / 1_000_000)}Cr"
+            rupees >= 100_000 || (rupees + 50) / 100 >= 1_000 ->
+                "₹${formatTenths((rupees + 5_000) / 10_000)}L"
+            rupees >= 1_000 ->
+                "₹${formatTenths((rupees + 50) / 100)}k"
             else -> "₹${groupIndian(rupees)}"
         }
     }

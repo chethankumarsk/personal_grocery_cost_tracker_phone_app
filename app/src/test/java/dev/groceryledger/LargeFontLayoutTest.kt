@@ -5,11 +5,19 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
+import androidx.test.core.app.ApplicationProvider
+import dev.groceryledger.domain.date.DateRanges
+import dev.groceryledger.domain.money.Money
+import dev.groceryledger.ui.CalendarDayUi
 import dev.groceryledger.ui.calendar.BudgetCard
+import dev.groceryledger.ui.calendar.DayCell
 import dev.groceryledger.ui.shopping.ShoppingListScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -18,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDate
 
 /**
  * Regression coverage for the 200% font QA pass: rows that fit at 100% must stack instead of
@@ -75,5 +84,38 @@ class LargeFontLayoutTest {
 
         assertEquals(name.left, amount.left, 1f)
         assertTrue("the amount field should be below the name", amount.top >= name.bottom - 1f)
+    }
+
+    @Test
+    fun dayCellUsesDotIndicatorAtLargeFontWhileKeepingAccessibleAmount() {
+        val date = LocalDate.of(2026, 11, 15)
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val itemsLabel = context.resources.getQuantityString(R.plurals.items_count, 2, 2)
+        val expectedDescription = context.getString(
+            R.string.calendar_day_description,
+            DateRanges.formatFullDate(date),
+            Money.format(6_000),
+            itemsLabel,
+        )
+
+        setLargeFontContent {
+            DayCell(
+                day = CalendarDayUi(
+                    date = date,
+                    totalPaise = 6_000,
+                    itemCount = 2,
+                    isCurrentMonth = true,
+                    isToday = true,
+                    isSelected = false,
+                    isFuture = false,
+                ),
+                onClick = {},
+            )
+        }
+
+        rule.onNodeWithTag("calendar_day_dot", useUnmergedTree = true).assertExists()
+        rule.onAllNodesWithText(Money.formatCompact(6_000), useUnmergedTree = true)
+            .assertCountEquals(0)
+        rule.onNodeWithContentDescription(expectedDescription).assertExists()
     }
 }

@@ -12,6 +12,8 @@ import dev.groceryledger.domain.model.Categories
         Index(value = ["entry_uid"], unique = true),
         Index(value = ["expense_date"]),
         Index(value = ["name_normalized"]),
+        Index(value = ["name_normalized", "expense_date", "created_at", "id"]),
+        Index(value = ["expense_date", "category"]),
     ],
 )
 data class ExpenseEntity(
@@ -75,6 +77,12 @@ data class ItemCatalogEntity(
     val usageCount: Int,
     @ColumnInfo(name = "last_used_at")
     val lastUsedAt: Long,
+    @ColumnInfo(name = "last_category", defaultValue = "Uncategorized")
+    val lastCategory: String = Categories.UNCATEGORIZED,
+    @ColumnInfo(name = "last_quantity_milli")
+    val lastQuantityMilli: Long? = null,
+    @ColumnInfo(name = "last_unit")
+    val lastUnit: String? = null,
 )
 
 data class DailyTotalRow(
@@ -95,7 +103,7 @@ data class CategoryTotalRow(
     val itemCount: Int,
 )
 
-/** One entry of the quick-add chip row: catalog price plus the last category used. */
+/** One entry of the quick-add chip row, read directly from `item_catalog`. */
 data class RecentItemRow(
     @ColumnInfo(name = "name")
     val name: String,
@@ -103,12 +111,13 @@ data class RecentItemRow(
     val lastPricePaise: Long,
     @ColumnInfo(name = "category")
     val category: String,
+    @ColumnInfo(name = "quantityMilli")
+    val quantityMilli: Long?,
+    @ColumnInfo(name = "unit")
+    val unit: String?,
 )
 
-/**
- * A catalog row plus the quantity/unit of that item's latest purchase. Taken from the entry
- * rather than stored on the catalog, so the panel never shows a stale unit price.
- */
+/** A catalog row with its latest category, quantity, and unit stored on `item_catalog`. */
 data class ItemSuggestionRow(
     @ColumnInfo(name = "name")
     val name: String,
@@ -120,6 +129,8 @@ data class ItemSuggestionRow(
     val usageCount: Int,
     @ColumnInfo(name = "lastUsedAt")
     val lastUsedAt: Long,
+    @ColumnInfo(name = "category")
+    val category: String,
     @ColumnInfo(name = "quantityMilli")
     val quantityMilli: Long?,
     @ColumnInfo(name = "unit")

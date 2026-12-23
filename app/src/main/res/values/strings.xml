@@ -97,6 +97,12 @@
     <string name="shopping_invalid_amount">Enter a valid amount or leave it blank.</string>
     <string name="shopping_nothing_to_add">Check an item with an amount first.</string>
     <string name="shopping_delete_item">Delete %1$s</string>
+    <string name="shopping_edit_item">Edit item</string>
+    <string name="shopping_clear_title">Clear shopping list?</string>
+    <string name="shopping_clear_message">This removes all items from your shopping list. This cannot be undone.</string>
+    <string name="shopping_clear_confirm">Clear</string>
+    <string name="shopping_tap_to_edit">Edit %1$s</string>
+    <string name="shopping_suggestions">Suggestions</string>
 
     <plurals name="shopping_added_entries">
         <item quantity="one">Added %d item to today.</item>
@@ -121,6 +127,15 @@
     <string name="price_history_high">High</string>
     <string name="price_history_purchases">Purchases</string>
     <string name="price_history_edit_description">Edit %1$s on %2$s, %3$s</string>
+    <string name="price_mode_total">Total price</string>
+    <string name="price_mode_unit">Per %1$s</string>
+    <string name="price_history_unit_per">%1$s/%2$s</string>
+    <string name="price_chart_description">Price trend from %1$s to %2$s, low %3$s, high %4$s</string>
+
+    <string name="search_items">Search items</string>
+    <string name="search_items_hint">Search previous items</string>
+    <string name="search_items_empty">No items recorded yet. Add an entry to build your item history.</string>
+    <string name="search_items_no_results">No matching items.</string>
 
     <plurals name="purchases_count">
         <item quantity="one">%d purchase</item>
@@ -142,6 +157,9 @@
     <string name="category_breakdown_empty">No spending this month.</string>
     <string name="category_breakdown_show">Show category totals</string>
     <string name="category_breakdown_hide">Hide category totals</string>
+    <string name="category_share_percent">%1$d%%</string>
+    <string name="category_filter_tap_hint">Filter by %1$s</string>
+    <string name="category_breakdown_filtered">Filtered: %1$s</string>
 
     <string name="calendar_day_description">%1$s, total %2$s, %3$s</string>
     <string name="calendar_day_empty_description">%1$s, no spending</string>
@@ -190,7 +208,7 @@
 
     <string name="delete_all_data">Delete all data</string>
     <string name="delete_all_title">Delete all data?</string>
-    <string name="delete_all_message">This permanently deletes every entry and suggestion. Export a backup first if you may need it. This cannot be undone.</string>
+    <string name="delete_all_message">This permanently deletes every entry and suggestion history. Your categories and shopping list are kept. Export a backup first if you may need it. This cannot be undone.</string>
     <string name="delete_all_confirm">Delete everything</string>
     <string name="export_first">Export backup first</string>
     <string name="delete_all_success">All data deleted.</string>

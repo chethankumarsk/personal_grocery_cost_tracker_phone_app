@@ -21,8 +21,14 @@ interface ExpenseRepository {
     fun observeEntries(date: LocalDate, category: String? = null): Flow<List<Expense>>
     fun observeSuggestions(query: String): Flow<List<ItemSuggestion>>
 
+    /** Catalog items for browsing and global search (blank returns recent/frequent items). */
+    fun observeCatalogItems(query: String = "", limit: Int = 200): Flow<List<ItemSuggestion>>
+
     /** Most recently used items for the quick-add chips, newest first. */
     fun observeRecentItems(limit: Int = 5): Flow<List<RecentItem>>
+
+    /** Category of the most recent purchase matching [name], or null if not in the catalog. */
+    suspend fun latestCategoryFor(name: String): String?
 
     /** Every recorded purchase of one item, newest first, with derived stats. */
     fun observePriceHistory(name: String, limit: Int = 500): Flow<PriceHistory>

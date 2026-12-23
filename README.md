@@ -3,40 +3,41 @@
 A small, offline-first Android app for tracking grocery spending in INR. The home screen is a calendar; each day holds item entries, and the selected day shows day, week, and month totals. Item names autocomplete from previous purchases, including the last price paid.
 
 - **Package:** `dev.groceryledger`
-- **Version:** 1.5.2 (versionCode 13)
+- **Version:** 1.6.0 (versionCode 14)
 - **Platform:** Android 8.0+ (minSdk 26), compile/target SDK 36
 - **UI:** Kotlin + Jetpack Compose + Material 3
-- **Storage:** Room (schema v3) + DataStore, entirely on-device
+- **Storage:** Room (schema v5) + DataStore, entirely on-device
 - **Requirements:** [REQUIREMENTS.md](REQUIREMENTS.md)
 - **LLM/developer handoff:** [AGENTS.md](AGENTS.md), [docs/KNOWLEDGE_GRAPH.md](docs/KNOWLEDGE_GRAPH.md)
 - **Release process:** [docs/RELEASING.md](docs/RELEASING.md)
 
 ## Status
 
-The v1 feature set, categories with Settings management, category filtering, monthly category totals, recent-item chips, per-item price history, an optional monthly budget, optional quantity/unit pricing, a shopping list, and a home-screen widget are implemented. 120 JVM tests and 7 instrumentation tests pass, lint reports 0 errors, and a signed 1.5.2 release APK builds. Manual QA on a physical phone is still recommended before daily use.
+The v1 feature set, categories with Settings management, category filtering, clickable monthly category totals with percentage share, recent-item chips, per-item price history (with Total / per-unit mode and axis labels), global item search, an optional monthly budget, optional quantity/unit pricing, an editable shopping list with autocomplete, and a home-screen widget are implemented. 152 JVM tests across 27 suites, 9 instrumentation tests, and 10 black-box emulator tests across 3 suites pass, lint reports 0 errors (26 warnings), CI runs tests and lint on push/PR to `main`, and a signed 1.6.0 release APK builds (R8-shrunk to ~1.79 MB). Manual QA on a physical phone is still recommended before daily use.
 
 ## Features
 
-- Month calendar with per-day totals and today/selected highlighting.
+- Month calendar with per-day totals, horizontal month swipe, today/selected highlighting, and a compact dot indicator at large font scales (with the full INR amount preserved for accessibility).
 - Day sheet listing items, item count, and exact total.
 - Add, edit, and delete entries, with a 5-second undo snackbar.
 - Day, week (Mon–Sun by default), and month totals for the selected date.
 - Autocomplete after two characters, ranked by prefix, word-start, contains, then usage/recency.
-- Last price/date shown per suggestion, plus the unit price (e.g. ₹40/kg) when that purchase recorded a quantity; the chip fills the name and the price together.
-- Up to five recent-item chips on a new entry: one tap restores the name, last price and last category.
-- Per-item **price history** from the day sheet or the edit form: latest and previous price, change amount and percentage, average/low/high, a trend chart, and every purchase (tap one to edit it).
+- Last price/date shown per suggestion, plus the unit price (e.g. ₹40/kg) when that purchase recorded a quantity; the chip fills the name, price, category, and last quantity/unit together.
+- Up to five recent-item chips on a new entry: one tap restores the name, last price, last category, and last quantity/unit.
+- Per-item **price history** from the day sheet, edit form, or global search: latest and previous price, change amount and percentage, average/low/high, **Total / Per kg|L|piece** toggle when unit-priced entries exist, a trend chart with min/max price and date axis labels, and every purchase (tap one to edit it).
+- Global **item search** from the calendar top bar across the full item catalog, jumping straight to price history.
 - **Category filter** under the summary: day, week, month, calendar cells and the day sheet narrow to one category.
 - Optional **monthly budget** in Settings, with a progress card showing spend, remaining, or over-budget.
 - Optional **quantity and unit** (kg, g, L, ml, piece) per entry, with a derived ₹/kg, ₹/L or ₹/piece shown in the editor, day sheet and price history.
-- **Shopping list** for items to buy: check them off, then **Add checked to today** turns priced items into entries and removes them.
-- **Home-screen widget** with today's total and an **Add item** shortcut that opens the add form directly.
-- "Save & add another" for entering a whole shopping trip quickly.
+- **Shopping list** for items to buy: editable items with catalog autocomplete chips, check them off, clear with confirmation, and **Add checked to today** turns priced items into entries (inheriting each item's latest category) and removes them atomically.
+- **Home-screen widget** with today's total, light/dark green palette styling, and an **Add item** shortcut that opens the add form directly.
+- "Save & add another" for entering a whole shopping trip quickly (refocuses the item name field).
 - Settings for week start (Monday/Sunday) and theme (system/light/dark).
-- CSV export and duplicate-safe import, including versioned backups.
+- CSV export and duplicate-safe import, including versioned backups (bounded 25 MB streaming read and safe overwrite truncation).
 - Categories per entry: presets plus your own, optional with `Uncategorized` as the default, shown in the day sheet.
 - Category management in Settings: rename a category (entries follow) or delete it (entries move to Uncategorized), with confirmation.
-- Collapsible **By category** monthly totals under the Day/Week/Month summary, including Uncategorized.
-- Manual "Check for updates" against GitHub Releases, with version comparison.
+- Collapsible **By category** monthly totals under the Day/Week/Month summary, including Uncategorized, with percentage share and tap-to-filter rows.
+- Manual "Check for updates" against GitHub Releases, with version comparison, HTTPS/trusted GitHub host validation, and stale cache cleanup on startup.
 - In-app **Download and install** (checksum + signing-key verified, Android's installer confirms) or **Open release page** as the browser fallback.
 - No accounts, ads, or analytics. Network is used only when you check for updates or download one.
 
@@ -45,24 +46,32 @@ The v1 feature set, categories with Settings management, category filtering, mon
 ```
 app/src/main/java/dev/groceryledger/
 ├── data/
-│   ├── local/        Room entities, DAOs, database, repository
+│   ├── local/        Room v5 entities, DAOs, database, repositories
 │   ├── csv/          CSV writer/parser, import models
-│   ├── backup/       File picker export/import manager
+│   ├── backup/       File picker export/import manager (25 MB cap, "wt" overwrite)
 │   ├── update/       GitHub release check, APK download/verify/install, version comparison
 │   └── settings/     DataStore preferences
 ├── domain/
-│   ├── model/        Expense, totals, suggestions, settings
-│   ├── money/        INR parsing/formatting and paise arithmetic
+│   ├── budget/       Monthly budget progress maths
 │   ├── date/         Day/week/month ranges and date labels
+│   ├── history/      Price history stats, unit-price history, chart sampling
+│   ├── model/        Expense, totals, suggestions, categories, units, shopping item, settings
+│   ├── money/        INR parsing/formatting (incl. ₹1L/₹1Cr compact) and paise arithmetic
+│   ├── repository/   Expense and shopping-list repository interfaces
+│   ├── shopping/     Transactional shopping-list-to-entry converter
 │   ├── suggestion/   Pure suggestion ranking
-│   ├── repository/   Repository interfaces
 │   └── time/         Injectable date provider
 ├── ui/
-│   ├── calendar/     Calendar grid, summary card, day sheet
+│   ├── calendar/     Calendar grid (month swipe), summary card, category breakdown, day sheet
 │   ├── entry/        Add/edit entry sheet and date picker
-│   ├── settings/     Settings, backup, import preview
+│   ├── history/      Price history sheet (Total / per-unit mode, axis labels)
+│   ├── search/       Global item search screen
+│   ├── settings/     Settings screen, SettingsDialogs, UpdateDialogs
+│   ├── shopping/     Editable shopping list screen with autocomplete
 │   ├── theme/        Material 3 theme
-│   └── MainViewModel.kt / UiText.kt / UiModels.kt
+│   ├── GroceryLedgerApp.kt / MainViewModel.kt
+│   └── UpdateCoordinator.kt / BackupCoordinator.kt / UiText.kt / UiModels.kt
+├── widget/           Home-screen widget provider
 ├── AppContainer.kt
 ├── GroceryLedgerApplication.kt
 └── MainActivity.kt
@@ -93,8 +102,8 @@ $env:JAVA_HOME = "C:\Users\Administrator\toolchains\jdk-21.0.12.1+1"
 Outputs:
 
 - Debug: `app/build/outputs/apk/debug/app-debug.apk` (package suffix `.debug`, so it can coexist with release builds).
-- Release: `app/build/outputs/apk/release/app-release.apk` (package `dev.groceryledger`).
-- A convenient signed copy is also at `dist/GroceryLedger-1.5.2-release.apk`, with its checksum in `dist/README.txt` and `dist/GroceryLedger-1.5.2-release.apk.sha256`.
+- Release: `app/build/outputs/apk/release/app-release.apk` (package `dev.groceryledger`; R8 minification and resource shrinking enabled, ~1.79 MB).
+- A convenient signed copy of the 1.6.0 release (R8-shrunk, ~1.79 MB) is also placed at `dist/GroceryLedger-1.6.0-release.apk`, with its checksum in `dist/README.txt` and `dist/GroceryLedger-1.6.0-release.apk.sha256`.
 
 Install on a connected phone with USB debugging:
 
@@ -121,19 +130,19 @@ Download only from this repository’s **Releases** page, never from a mirror, f
 PowerShell:
 
 ```powershell
-Get-FileHash .\GroceryLedger-1.5.2-release.apk -Algorithm SHA256
+Get-FileHash .\GroceryLedger-1.6.0-release.apk -Algorithm SHA256
 ```
 
 Linux/macOS:
 
 ```bash
-sha256sum -c GroceryLedger-1.5.2-release.apk.sha256
+sha256sum -c GroceryLedger-1.6.0-release.apk.sha256
 ```
 
 Verify the signing certificate (the path to `apksigner` depends on your Android SDK):
 
 ```powershell
-apksigner verify --print-certs .\GroceryLedger-1.5.2-release.apk
+apksigner verify --print-certs .\GroceryLedger-1.6.0-release.apk
 ```
 
 The signing certificate SHA-256 is stable across releases:
@@ -144,7 +153,7 @@ The signing certificate SHA-256 is stable across releases:
 
 Use the `.sha256` file attached to the release you downloaded; it is the authoritative checksum for that APK. Rebuilding the same version can change the APK hash, so do not compare against a hash copied from the README or release notes of another build.
 
-The package must be `dev.groceryledger` with versionCode `13` and versionName `1.5.2`. If the hash or certificate does not match, stop and re-download from the Releases page.
+The package must be `dev.groceryledger` with versionCode `14` and versionName `1.6.0`. If the hash or certificate does not match, stop and re-download from the Releases page.
 
 ### If Play Protect warns or blocks the install
 
@@ -178,13 +187,13 @@ Debug APKs use `dev.groceryledger.debug` and a debug key; they are for developme
 The app can check for updates from **Settings → Check for updates**.
 
 - Source: the public repository's GitHub Releases (`releases/latest`), not raw Git tags.
-- A release tag must look like `v1.5.2`; the app compares it numerically with its installed version.
+- A release tag must look like `v1.6.0`; the app compares it numerically with its installed version.
 - The dialog shows the latest version and release notes, with two choices:
   - **Download and install** downloads the APK asset into the app cache, verifies its size and GitHub's SHA-256 digest (when present), then verifies the package name, a higher `versionCode`, and that it is signed with the same key as the installed app. Android's package installer then shows its own confirmation. The first time, Android asks you to allow installs from Grocery Ledger.
   - **Open release page** is the previous browser flow: open the GitHub release and install the signed APK yourself. It remains available when a release has no APK asset or the in-app path fails.
 - The app never installs silently and never updates itself in the background.
 - Checks are manual only. No background polling and no analytics.
-- The latest published release is `v1.5.2`. Older builds must be updated manually once; from 1.4.0 or later, **Download and install** works end to end.
+- The latest published release is `v1.6.0`. Older builds must be updated manually once; from 1.4.0 or later, **Download and install** works end to end.
 - Publish the APK as a GitHub release asset; GitHub supplies the SHA-256 digest used for verification. See [docs/RELEASING.md](docs/RELEASING.md).
 
 The app requests `INTERNET` for the update check/download and `REQUEST_INSTALL_PACKAGES` solely so the in-app path can hand a verified APK to Android's installer.
@@ -194,8 +203,8 @@ The app requests `INTERNET` for the update check/download and `REQUEST_INSTALL_P
 - Data is stored in a local Room database and DataStore preferences.
 - The app works offline for all core features. Outbound requests happen only for the manual GitHub update check and the update download you explicitly start; they send no spending data.
 - Android Auto Backup is enabled; if system backup is enabled, Android may copy app data to the user's Google account. This is disclosed in Settings → About.
-- CSV export is the explicit backup. Import merges by `entry_uid`, skips duplicates, and never deletes or overwrites existing entries.
-- "Delete all data" clears entries and suggestion history after confirmation and offers to export first.
+- CSV export is the explicit backup (truncated safely with `"wt"` mode on overwrite). Import reads with a bounded 25 MB streaming byte cap before UTF-8 decode, merges by `entry_uid`, skips duplicates, and never deletes or overwrites existing entries.
+- "Delete all data" clears entries and suggestion history (plus any active category filter and price history state) after confirmation and offers to export first; preferences, categories, and the shopping list are kept.
 - Data is never auto-expired.
 
 CSV format (v3):
@@ -222,21 +231,24 @@ Instrumented tests (Room migration + APK verifier) need a connected device or em
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
-Coverage includes (60 tests):
+Coverage includes **152 JVM tests across 27 suites**, **9 instrumentation tests**, and **10 black-box emulator tests across 3 suites**:
 
-- INR parsing, Indian digit grouping, compact cell formatting.
+- INR parsing, Indian digit grouping, negative formatting, compact cell formatting (`₹1L` / `₹1Cr` rollover).
 - Week/month boundaries, including month/year-crossing weeks.
-- Suggestion ranking.
-- CSV round-trip, duplicate/version/invalid-row handling.
-- Room repository totals, catalog maintenance, delete/restore, import rebuild.
+- Quantity parsing (with overflow guard) and unit-price normalization.
+- Suggestion ranking, price-history stats, unit-price history, and chart sampling.
+- Monthly budget progress maths and shopping-list conversion.
+- CSV round-trip, v1/v2/v3 compatibility, duplicate/version/invalid-row handling.
+- Room repository totals, canonical case-insensitive categories, catalog maintenance (single-pass rebuild), delete/restore, idempotent import, and shopping list CRUD.
 - Category rename/delete, entry reassignment, and duplicate/reserved name rejection.
-- Monthly category totals aggregation and the expandable calendar card.
-- Update-version comparison, GitHub release JSON parsing (including digest/size), and APK download checksum/size handling.
-- Robolectric activity launch, settings screen, add-sheet, and add-entry flow.
-- Room v1→v2 migration (instrumentation): existing entries survive and become Uncategorized; presets are seeded.
+- Monthly category totals aggregation, percentage share, and filter toggling.
+- Update-version comparison, release-note formatting, GitHub release JSON parsing (HTTPS/host validation, digest/size), APK download checksum/size/cleanup handling, and widget layout.
+- Robolectric/Compose tests for activity launch, calendar & month swipe, item search, settings/budget dialog, add/edit sheet & refocus, price history Total/per-unit toggle & axis labels, editable shopping list & autocomplete, and large-font layouts.
+- Room migrations (instrumentation): `1→2`, `2→3`, `3→4`, `4→5`, and chained `1→5` preserve existing data, seed presets, add composite indices, and backfill catalog metadata.
 - APK verifier (instrumentation): accepts a correctly signed newer APK and rejects same-version, wrong-package, and non-APK files.
+- Black-box AVD automation (`grocery_ledger_avd_aehd_automation`): 10 UiAutomator tests across 3 suites (`AppSmokeTest`, `AddEntrySheetTest`, `FeatureFlowsTest`).
 
-There is no emulator/device attached in this environment, so performance and visual QA on a real phone remain open.
+CI (`.github/workflows/ci.yml`) runs `:app:testDebugUnitTest` and `:app:lintDebug` on every push and pull request to `main`. Physical-device performance and visual QA remain open.
 
 ## Updating this app
 
