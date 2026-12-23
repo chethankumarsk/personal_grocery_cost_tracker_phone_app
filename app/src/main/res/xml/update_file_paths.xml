@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <!-- Only the downloaded update APK is shared, and only with Android's package installer. -->
+    <!-- Downloaded update APKs shared with Android's package installer. -->
     <cache-path name="updates" path="updates/" />
+    <!-- Temporary camera photos shared with the camera app during bill scanning. -->
+    <cache-path name="bill_scans" path="scan_tmp/" />
 </paths>

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,9 +38,16 @@ class CalendarUiTest {
         composeRule.onNodeWithContentDescription("Settings").performClick()
         composeRule.onNodeWithText("Week starts on").assertExists()
         composeRule.onNodeWithText("Categories").assertExists()
+        composeRule.onNodeWithText("Bill scanning (AI)").performScrollTo().assertExists()
         composeRule.onNodeWithText("Export CSV").assertExists()
         composeRule.onNodeWithText("Delete all data").assertExists()
         composeRule.onNodeWithText("Check for updates").assertExists()
+    }
+
+    @Test
+    fun scanBillFabExistsAndOpensScanFlow() {
+        composeRule.onNodeWithTag("scan_bill_fab").assertExists().performClick()
+        composeRule.onNodeWithText("Scan bill or Blinkit order").assertExists()
     }
 
     @Test

@@ -99,6 +99,7 @@ fun CalendarScreen(
     onOpenSettings: () -> Unit,
     onOpenShoppingList: () -> Unit,
     onOpenSearch: () -> Unit = {},
+    onOpenBillScan: () -> Unit = {},
     onCloseDaySheet: () -> Unit,
     onAddFromDay: () -> Unit,
     onEditEntry: (dev.groceryledger.domain.model.Expense) -> Unit,
@@ -141,13 +142,33 @@ fun CalendarScreen(
             )
         },
         floatingActionButton = {
+            val scanDescription = stringResource(R.string.scan_bill)
             val addDescription = stringResource(R.string.add_item)
-            ExtendedFloatingActionButton(
-                onClick = onAdd,
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text(stringResource(R.string.add_item)) },
-                modifier = Modifier.semantics { contentDescription = addDescription },
-            )
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ExtendedFloatingActionButton(
+                    onClick = onOpenBillScan,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier
+                        .testTag("scan_bill_fab")
+                        .semantics { contentDescription = scanDescription },
+                ) {
+                    Text(
+                        text = scanDescription,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                ExtendedFloatingActionButton(
+                    onClick = onAdd,
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    text = { Text(stringResource(R.string.add_item)) },
+                    modifier = Modifier.semantics { contentDescription = addDescription },
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
@@ -214,7 +235,7 @@ fun CalendarScreen(
                 onSelectDate = onSelectDate,
             )
 
-            Spacer(Modifier.height(88.dp))
+            Spacer(Modifier.height(152.dp))
         }
     }
 

@@ -269,4 +269,89 @@
         <item quantity="one">Exported %d entry.</item>
         <item quantity="other">Exported %d entries.</item>
     </plurals>
+
+    <string name="scan_bill">Scan bill</string>
+    <string name="scan_sheet_title">Scan bill or Blinkit order</string>
+    <string name="scan_sheet_subtitle">Take photos of paper bills or pick/share Blinkit PDFs and screenshots. Photos are deleted right after extraction.</string>
+    <string name="scan_take_photo">Take bill photo</string>
+    <string name="scan_pick_files">Pick photos or PDFs</string>
+    <string name="scan_setup_key_title">Gemini API key needed</string>
+    <string name="scan_setup_key_message">Add your Gemini API key in Settings to extract items from bills and Blinkit orders.</string>
+    <string name="scan_open_settings">Open Settings</string>
+    <string name="scan_camera_unavailable">Could not open the camera app.</string>
+
+    <string name="scan_batch_title">Bill photos ready</string>
+    <plurals name="scan_batch_count">
+        <item quantity="one">%d bill photo ready</item>
+        <item quantity="other">%d bill photos ready</item>
+    </plurals>
+    <string name="scan_batch_cleanup_note">Stored temporarily in private cache and deleted right after extraction.</string>
+    <string name="scan_snap_another">Snap another bill</string>
+    <string name="scan_extract_now">Extract now</string>
+
+    <string name="scan_progress_title">Reading bills…</string>
+    <string name="scan_progress_item">Reading bill %1$d of %2$d…</string>
+    <string name="scan_progress_cleanup">Temporary photos are deleted as soon as they are read.</string>
+
+    <string name="scan_review_title">Review extracted items</string>
+    <string name="scan_bill_default_store">Bill %1$d</string>
+    <string name="scan_date_defaulted">Date not found — using today</string>
+    <string name="scan_date_clamped">Future date adjusted to today</string>
+    <string name="scan_fees_ignored">Ignored fees: %1$s</string>
+    <string name="scan_possible_duplicate">Possible duplicate</string>
+    <string name="scan_add_item">Add item</string>
+    <string name="scan_edit_item">Edit extracted item</string>
+    <plurals name="scan_save_count">
+        <item quantity="one">Save %d item</item>
+        <item quantity="other">Save %d items</item>
+    </plurals>
+    <plurals name="scan_saved_summary">
+        <item quantity="one">Added %d item from scan.</item>
+        <item quantity="other">Added %d items from scan.</item>
+    </plurals>
+    <string name="scan_no_items_selected">Select at least one item to save.</string>
+    <string name="scan_discard_title">Discard scanned items?</string>
+    <string name="scan_discard_message">Extracted items from this scan will not be saved.</string>
+    <string name="scan_remove_item">Remove %1$s</string>
+    <string name="scan_printed_total">Bill total: %1$s</string>
+    <string name="scan_selected_total">Selected: %1$s</string>
+    <string name="scan_total_mismatch">Differs from printed bill total (%1$s) — delivery/handling fees are ignored.</string>
+    <string name="scan_failed_title">Could not read bill</string>
+    <plurals name="scan_partial_warning">
+        <item quantity="one">%d file could not be read.</item>
+        <item quantity="other">%d files could not be read.</item>
+    </plurals>
+    <string name="scan_try_again">Try again</string>
+
+    <string name="scan_error_missing_key">Add your Gemini API key in Settings first.</string>
+    <string name="scan_error_invalid_key">Your Gemini API key was rejected. Check it in Settings.</string>
+    <string name="scan_error_rate_limited">Gemini rate limit reached. Try again in a moment.</string>
+    <string name="scan_error_network">Could not reach Gemini. Check your internet connection.</string>
+    <string name="scan_error_server">Gemini returned an error. Try again later.</string>
+    <string name="scan_error_unreadable">Could not read the bill image or response.</string>
+    <string name="scan_error_empty">No grocery items were found in this bill.</string>
+    <string name="scan_error_save_failed">Could not save scanned items.</string>
+
+    <string name="settings_ai_scan">Bill scanning (AI)</string>
+    <string name="ai_scan_description">Use your own Gemini API key to extract items and dates from paper bills or Blinkit PDFs/screenshots. Delivery and handling fees are ignored. Bills are sent with store=false and photos are deleted immediately after extraction.</string>
+    <string name="gemini_api_key">Gemini API key</string>
+    <string name="gemini_key_not_set">No API key saved.</string>
+    <string name="gemini_key_saved">Saved key: %1$s</string>
+    <string name="gemini_key_set">Set API key</string>
+    <string name="gemini_key_change">Change key</string>
+    <string name="gemini_key_remove">Remove key</string>
+    <string name="gemini_key_test">Test key</string>
+    <string name="gemini_key_testing">Testing…</string>
+    <string name="gemini_key_valid">API key works.</string>
+    <string name="gemini_key_invalid">Key rejected or invalid.</string>
+    <string name="gemini_key_save_failed">Could not save the API key on this device.</string>
+    <string name="gemini_key_removed">Gemini API key removed.</string>
+    <string name="gemini_key_dialog_title">Gemini API key</string>
+    <string name="gemini_key_dialog_hint">Paste key from Google AI Studio</string>
+    <string name="gemini_key_invalid_format">Enter a valid API key.</string>
+    <string name="gemini_key_privacy">Encrypted with Android Keystore on this device and excluded from cloud backups.</string>
+    <string name="gemini_model_label">Extraction model</string>
+    <string name="gemini_model_helium">Gemini Helium</string>
+    <string name="gemini_model_flash_lite">Gemini 3.5 Flash-Lite</string>
+    <string name="gemini_model_description">Helium gives higher accuracy on dense Indian receipts; Flash-Lite is faster and cheaper.</string>
 </resources>

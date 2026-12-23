@@ -2,10 +2,12 @@
 <data-extraction-rules>
     <cloud-backup>
         <include domain="database" path="." />
+        <!-- Only datastore/ is allowlisted; gemini_key.enc lives outside datastore/ and must never be included in cloud backups. -->
         <include domain="file" path="datastore/" />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="." />
+        <!-- Only datastore/ is allowlisted; gemini_key.enc lives outside datastore/ and must never be included in device transfers. -->
         <include domain="file" path="datastore/" />
     </device-transfer>
 </data-extraction-rules>

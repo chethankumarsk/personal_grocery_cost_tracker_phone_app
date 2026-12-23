@@ -11,6 +11,8 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import dev.groceryledger.AppContainer
 import dev.groceryledger.R
 import dev.groceryledger.data.backup.CsvBackupManager
+import dev.groceryledger.data.scan.BillMediaPreprocessor
+import dev.groceryledger.data.scan.GeminiKeyStore
 import dev.groceryledger.data.update.ApkDownloader
 import dev.groceryledger.data.update.ApkInstaller
 import dev.groceryledger.data.update.ApkVerifier
@@ -20,6 +22,7 @@ import dev.groceryledger.domain.date.DateRanges
 import dev.groceryledger.domain.model.AppSettings
 import dev.groceryledger.domain.model.Categories
 import dev.groceryledger.domain.model.Expense
+import dev.groceryledger.domain.model.GeminiScanModel
 import dev.groceryledger.domain.model.ItemSuggestion
 import dev.groceryledger.domain.model.Quantities
 import dev.groceryledger.domain.model.QuantityUnit
@@ -33,6 +36,7 @@ import dev.groceryledger.domain.money.MoneyParseResult
 import dev.groceryledger.domain.repository.ExpenseRepository
 import dev.groceryledger.domain.repository.SettingsRepository
 import dev.groceryledger.domain.repository.ShoppingListRepository
+import dev.groceryledger.domain.scan.BillScanner
 import dev.groceryledger.domain.shopping.ShoppingListConverter
 import dev.groceryledger.domain.time.DateProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -68,6 +72,9 @@ class MainViewModel(
     apkInstaller: ApkInstaller,
     private val dateProvider: DateProvider,
     private val savedStateHandle: SavedStateHandle,
+    geminiKeyStore: GeminiKeyStore? = null,
+    billMediaPreprocessor: BillMediaPreprocessor? = null,
+    billScanner: BillScanner? = null,
 ) : ViewModel() {
 
     private val initialToday = dateProvider.today()
@@ -103,6 +110,16 @@ class MainViewModel(
         scope = viewModelScope,
         onEvent = { _events.tryEmit(it) },
     )
+    private val scanCoordinator = ScanCoordinator(
+        scope = viewModelScope,
+        expenseRepository = repository,
+        settingsRepository = settingsRepository,
+        dateProvider = dateProvider,
+        geminiKeyStore = geminiKeyStore,
+        billMediaPreprocessor = billMediaPreprocessor,
+        billScanner = billScanner,
+        onEvent = { _events.emit(it) },
+    )
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
@@ -132,6 +149,9 @@ class MainViewModel(
     val importFailure: StateFlow<ImportFailureReason?> = backupCoordinator.importFailure
     val isImportBusy: StateFlow<Boolean> = backupCoordinator.isImportBusy
     val updateState: StateFlow<UpdateUiState> = updateCoordinator.updateState
+    val scanState: StateFlow<ScanUiState> = scanCoordinator.scanState
+    val maskedGeminiKey: StateFlow<String?> = scanCoordinator.maskedKey
+    val geminiKeyTestState: StateFlow<KeyTestState> = scanCoordinator.keyTestState
     val events = _events.asSharedFlow()
 
     /** Picker list; [Categories.UNCATEGORIZED] is prepended by the UI. */
@@ -742,6 +762,68 @@ class MainViewModel(
 
     fun dismissUpdateState() = updateCoordinator.dismissUpdateState()
 
+    fun openBillScan() = scanCoordinator.openSourcePicker()
+
+    fun prepareCameraCapture(): Uri? = scanCoordinator.prepareCameraCapture()
+
+    fun onCameraPhotoCaptured(success: Boolean) = scanCoordinator.onCameraPhotoCaptured(success)
+
+    fun scanCapturedPhotos() = scanCoordinator.scanCapturedPhotos()
+
+    fun scanUris(uris: List<Uri>) = scanCoordinator.scanUris(uris)
+
+    fun handleSharedBills(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        _isDaySheetOpen.value = false
+        clearPriceHistoryState()
+        scanCoordinator.scanUris(uris)
+    }
+
+    fun toggleScannedItem(billId: Long, itemId: Long) =
+        scanCoordinator.toggleItem(billId, itemId)
+
+    fun updateScannedItem(
+        billId: Long,
+        itemId: Long,
+        name: String,
+        amountPaise: Long,
+        quantityMilli: Long?,
+        unit: String?,
+        category: String,
+    ) = scanCoordinator.updateItem(billId, itemId, name, amountPaise, quantityMilli, unit, category)
+
+    fun addScannedItem(
+        billId: Long,
+        name: String,
+        amountPaise: Long,
+        quantityMilli: Long?,
+        unit: String?,
+        category: String,
+    ) = scanCoordinator.addItem(billId, name, amountPaise, quantityMilli, unit, category)
+
+    fun removeScannedItem(billId: Long, itemId: Long) =
+        scanCoordinator.removeItem(billId, itemId)
+
+    fun updateScannedBillDate(billId: Long, date: LocalDate) =
+        scanCoordinator.updateBillDate(billId, date)
+
+    fun saveReviewedBills() = scanCoordinator.saveReviewedBills()
+
+    fun dismissBillScan() = scanCoordinator.cancelOrDismiss()
+
+    fun saveGeminiApiKey(rawKey: String) = scanCoordinator.saveApiKey(rawKey)
+
+    fun clearGeminiApiKey() = scanCoordinator.clearApiKey()
+
+    fun testGeminiApiKey() = scanCoordinator.testApiKey()
+
+    fun setScanModel(model: GeminiScanModel) = scanCoordinator.setScanModel(model)
+
+    override fun onCleared() {
+        scanCoordinator.clear()
+        super.onCleared()
+    }
+
     fun deleteAllData() {
         viewModelScope.launch {
             try {
@@ -969,6 +1051,9 @@ class MainViewModelFactory(
             apkInstaller = container.apkInstaller,
             dateProvider = container.dateProvider,
             savedStateHandle = savedStateHandle,
+            geminiKeyStore = container.geminiKeyStore,
+            billMediaPreprocessor = container.billMediaPreprocessor,
+            billScanner = container.billScanner,
         ) as T
     }
 }

@@ -17,11 +17,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import dev.groceryledger.R
@@ -80,6 +83,78 @@ internal fun BudgetDialog(
                         onSave(parsed.paise)
                     } else {
                         budgetInvalid = true
+                    }
+                },
+            ) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+private const val MAX_GEMINI_KEY_LENGTH = 256
+
+@Composable
+internal fun GeminiKeyDialog(
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    // Keep the raw key out of saved instance state.
+    var apiKeyText by remember { mutableStateOf("") }
+    var invalidFormat by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .padding(horizontal = 24.dp)
+            .widthIn(max = 560.dp),
+        title = { Text(stringResource(R.string.gemini_key_dialog_title)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = apiKeyText,
+                    onValueChange = { value ->
+                        apiKeyText = value.take(MAX_GEMINI_KEY_LENGTH + 1)
+                        invalidFormat = false
+                    },
+                    label = { Text(stringResource(R.string.gemini_api_key)) },
+                    placeholder = { Text(stringResource(R.string.gemini_key_dialog_hint)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false,
+                    ),
+                    isError = invalidFormat,
+                    supportingText = if (invalidFormat) {
+                        { Text(stringResource(R.string.gemini_key_invalid_format)) }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("gemini_key_input"),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val trimmed = apiKeyText.trim()
+                    if (
+                        trimmed.isNotEmpty() &&
+                        trimmed.length <= MAX_GEMINI_KEY_LENGTH &&
+                        trimmed.none(Char::isWhitespace)
+                    ) {
+                        onSave(trimmed)
+                    } else {
+                        invalidFormat = true
                     }
                 },
             ) {

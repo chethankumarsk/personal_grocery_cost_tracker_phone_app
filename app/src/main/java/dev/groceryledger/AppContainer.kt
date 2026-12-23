@@ -7,6 +7,9 @@ import dev.groceryledger.data.backup.CsvBackupManager
 import dev.groceryledger.data.local.GroceryDatabase
 import dev.groceryledger.data.local.OfflineExpenseRepository
 import dev.groceryledger.data.local.OfflineShoppingListRepository
+import dev.groceryledger.data.scan.BillMediaPreprocessor
+import dev.groceryledger.data.scan.GeminiBillScanner
+import dev.groceryledger.data.scan.GeminiKeyStore
 import dev.groceryledger.data.settings.DataStoreSettingsRepository
 import dev.groceryledger.data.update.GitHubUpdateChecker
 import dev.groceryledger.data.update.UpdateChecker
@@ -16,6 +19,7 @@ import dev.groceryledger.data.update.ApkVerifier
 import dev.groceryledger.domain.repository.ExpenseRepository
 import dev.groceryledger.domain.repository.SettingsRepository
 import dev.groceryledger.domain.repository.ShoppingListRepository
+import dev.groceryledger.domain.scan.BillScanner
 import dev.groceryledger.domain.shopping.ShoppingListConverter
 import dev.groceryledger.domain.time.DateProvider
 import dev.groceryledger.domain.time.SystemDateProvider
@@ -81,4 +85,10 @@ class AppContainer(context: Context) {
     )
 
     val apkInstaller: ApkInstaller = ApkInstaller(appContext)
+
+    val geminiKeyStore: GeminiKeyStore = GeminiKeyStore(appContext)
+
+    val billMediaPreprocessor: BillMediaPreprocessor = BillMediaPreprocessor(appContext)
+
+    val billScanner: BillScanner = GeminiBillScanner(keyProvider = { geminiKeyStore.readKey() })
 }

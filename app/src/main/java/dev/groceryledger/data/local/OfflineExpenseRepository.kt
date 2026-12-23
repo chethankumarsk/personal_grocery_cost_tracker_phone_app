@@ -20,10 +20,12 @@ import dev.groceryledger.domain.model.ItemSuggestion
 import dev.groceryledger.domain.model.QuantityUnit
 import dev.groceryledger.domain.model.RecentItem
 import dev.groceryledger.domain.repository.ExpenseRepository
+import dev.groceryledger.domain.repository.NewExpense
 import dev.groceryledger.domain.suggestion.ItemNames
 import dev.groceryledger.domain.suggestion.SuggestionRanker
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
@@ -173,6 +175,11 @@ class OfflineExpenseRepository(
         }
     }
 
+    override suspend fun entriesForDate(date: LocalDate): List<Expense> =
+        expenseDao.observeEntriesForDate(date.toEpochDay(), null)
+            .first()
+            .map(::toDomain)
+
     override suspend fun add(
         name: String,
         amountPaise: Long,
@@ -203,6 +210,42 @@ class OfflineExpenseRepository(
             val id = expenseDao.insert(entity)
             refreshCatalog(entity.nameNormalized)
             toDomain(entity.copy(id = id))
+        }
+    }
+
+    override suspend fun addBatch(expenses: List<NewExpense>): Int {
+        if (expenses.isEmpty()) return 0
+        val now = System.currentTimeMillis()
+
+        return database.withTransaction {
+            val categoryCache = mutableMapOf<String, String>()
+            val entities = expenses.map { item ->
+                val trimmed = validateName(item.name)
+                require(item.amountPaise > 0L) { "Amount must be positive" }
+                val (quantity, quantityUnit) = normalizeQuantity(item.quantityMilli, item.unit)
+                val cacheKey = Categories.normalize(item.category).lowercase(Locale.ROOT)
+                val resolvedCategory = categoryCache.getOrPut(cacheKey) {
+                    canonicalizeAndEnsureCategory(item.category)
+                }
+                ExpenseEntity(
+                    entryUid = UUID.randomUUID().toString(),
+                    name = trimmed,
+                    nameNormalized = ItemNames.normalize(trimmed),
+                    amountPaise = item.amountPaise,
+                    expenseDate = item.date.toEpochDay(),
+                    createdAt = now,
+                    updatedAt = now,
+                    category = resolvedCategory,
+                    quantityMilli = quantity,
+                    unit = quantityUnit,
+                )
+            }
+            expenseDao.insertAll(entities)
+            val distinctNames = entities.mapTo(linkedSetOf()) { it.nameNormalized }
+            for (normalizedName in distinctNames) {
+                refreshCatalog(normalizedName)
+            }
+            entities.size
         }
     }
 

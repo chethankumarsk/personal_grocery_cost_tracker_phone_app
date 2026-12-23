@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.0 — 23 December 2026
+
+### Bill & Blinkit Order Scanner (opt-in AI)
+- **Share Sheet & batch capture.** Share PDFs or screenshots directly from Blinkit, Zepto, Instamart, DMart, or any gallery/files app via Android `ACTION_SEND` / `ACTION_SEND_MULTIPLE` (`singleTop`, `image/*` and `application/pdf`). Also reachable from the stacked **Scan bill** FAB on the calendar for batch camera capture or multi-file picking (`OpenMultipleDocuments`).
+- **Gemini extraction (`v1/interactions`).** Sends media only when the user initiates a scan to `POST https://generativelanguage.googleapis.com/v1/interactions` with `store: false`, using a selectable model (`gemini-helium` default or `gemini-3.5-flash-lite`) and the user's own API key. `GET /v1/models/gemini-helium` runs only on manual **Test key**. Zero new Gradle dependencies, no analytics, and no background sync.
+- **Date parsing & fee filtering.** Pure Kotlin `BillScanNormalizer` parses ISO and Indian date formats (`DD/MM/YYYY`, `DD MMM YYYY`, etc.) with strict validation, defaults missing dates to today and clamps future dates, and ignores delivery, handling, surge, rain, small-cart, packaging, platform, convenience, tip, donation, tax, subtotal, and grand-total fee lines (with an ignored-fees note).
+- **Review & atomic batch save.** `BillScanScreen` / `BillReviewComponents` show store name, editable date capped at today, ignored-fees note, printed-total mismatch warning, unit-price metadata, possible-duplicate badges (pre-deselected when matching existing entries on that date), inline item edit/add/remove, partial-batch warning, discard confirmation, and atomic transactional `addBatch` save.
+- **Zero-storage temp cleanup.** Camera photos and uploads stay strictly in `cache/scan_tmp/`, scaled/EXIF-rotated to ≤ 2048 px JPEG (4 MB cap) or `%PDF-`-verified PDF (10 MB cap), deleted immediately in `finally`/`NonCancellable` blocks after scanning/cancelling, and swept on app startup.
+- **Encrypted BYO API key & Settings.** **Settings → Bill scanning (AI)** stores the user's API key encrypted with Android Keystore AES-256-GCM (`gemini_key.enc`, outside the `datastore/` backup allowlist so cloud backups and device transfers never include it), supports masked display, **Test key**, **Remove key**, and extraction model selection (`scan_model` in DataStore).
+- **Tests, lint & size.** Adds **42 new unit and Compose tests** across 5 new suites (`BillMediaPreprocessorTest`, `BillScanNormalizerTest`, `BillScanUiTest`, `GeminiBillScannerTest`, `GeminiKeyStoreTest`) and 3 existing suites (`OfflineExpenseRepositoryTest` +3, `MainActivityTest` +2, `CalendarUiTest` +1) → **194 JVM tests across 32 suites** (0 failures); `lintDebug` reports **0 errors (28 warnings)**; R8 release APK is **~1.90 MB** (`+107 KB` over 1.6.0).
+
 ## 1.6.0 — 23 December 2026
 
 ### Features & UX

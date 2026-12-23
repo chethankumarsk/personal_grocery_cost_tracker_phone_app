@@ -7,11 +7,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -48,14 +52,17 @@ import androidx.compose.ui.unit.dp
 import dev.groceryledger.BuildConfig
 import dev.groceryledger.R
 import dev.groceryledger.domain.model.AppSettings
+import dev.groceryledger.domain.model.GeminiScanModel
 import dev.groceryledger.domain.model.ThemeMode
 import dev.groceryledger.domain.model.WeekStart
 import dev.groceryledger.domain.money.Money
+import dev.groceryledger.domain.scan.BillScanFailure
 import dev.groceryledger.ui.ImportFailureReason
 import dev.groceryledger.ui.ImportPreviewUiState
+import dev.groceryledger.ui.KeyTestState
 import dev.groceryledger.ui.UpdateUiState
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
@@ -83,12 +90,19 @@ fun SettingsScreen(
     onInstallUpdate: () -> Unit,
     onCancelUpdateDownload: () -> Unit,
     onDismissUpdate: () -> Unit,
+    maskedGeminiKey: String? = null,
+    geminiKeyTestState: KeyTestState = KeyTestState.Idle,
+    onSaveGeminiKey: (String) -> Unit = {},
+    onClearGeminiKey: () -> Unit = {},
+    onTestGeminiKey: () -> Unit = {},
+    onScanModelChange: (GeminiScanModel) -> Unit = {},
 ) {
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
     var renameTarget by rememberSaveable { mutableStateOf("") }
     var deleteTarget by rememberSaveable { mutableStateOf("") }
     var showBudgetDialog by rememberSaveable { mutableStateOf(false) }
     var budgetInitialText by rememberSaveable { mutableStateOf("") }
+    var showGeminiKeyDialog by rememberSaveable { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv"),
@@ -331,6 +345,141 @@ fun SettingsScreen(
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 20.dp))
 
+            SectionHeader(stringResource(R.string.settings_ai_scan))
+
+            Text(
+                text = stringResource(R.string.ai_scan_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Text(
+                text = stringResource(R.string.gemini_api_key),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            Text(
+                text = maskedGeminiKey?.let { key ->
+                    stringResource(R.string.gemini_key_saved, key)
+                } ?: stringResource(R.string.gemini_key_not_set),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+
+            val isTestingGeminiKey = geminiKeyTestState is KeyTestState.Testing
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TextButton(onClick = { showGeminiKeyDialog = true }) {
+                    Text(
+                        stringResource(
+                            if (maskedGeminiKey == null) {
+                                R.string.gemini_key_set
+                            } else {
+                                R.string.gemini_key_change
+                            },
+                        ),
+                    )
+                }
+                if (maskedGeminiKey != null) {
+                    TextButton(
+                        onClick = onTestGeminiKey,
+                        enabled = !isTestingGeminiKey,
+                    ) {
+                        if (isTestingGeminiKey) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            stringResource(
+                                if (isTestingGeminiKey) {
+                                    R.string.gemini_key_testing
+                                } else {
+                                    R.string.gemini_key_test
+                                },
+                            ),
+                        )
+                    }
+                    TextButton(
+                        onClick = onClearGeminiKey,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                    ) {
+                        Text(stringResource(R.string.gemini_key_remove))
+                    }
+                }
+            }
+
+            when (geminiKeyTestState) {
+                KeyTestState.Valid -> Text(
+                    text = stringResource(R.string.gemini_key_valid),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                is KeyTestState.Failed -> Text(
+                    text = stringResource(geminiKeyTestState.reason.keyTestErrorRes()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                KeyTestState.Idle, KeyTestState.Testing -> Unit
+            }
+
+            Text(
+                text = stringResource(R.string.gemini_key_privacy),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+
+            Text(
+                text = stringResource(R.string.gemini_model_label),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                GeminiScanModel.entries.forEach { model ->
+                    FilterChip(
+                        selected = settings.scanModel == model,
+                        onClick = { onScanModelChange(model) },
+                        label = {
+                            Text(
+                                stringResource(
+                                    when (model) {
+                                        GeminiScanModel.HELIUM -> R.string.gemini_model_helium
+                                        GeminiScanModel.FLASH_LITE -> R.string.gemini_model_flash_lite
+                                    },
+                                ),
+                            )
+                        },
+                    )
+                }
+            }
+            Text(
+                text = stringResource(R.string.gemini_model_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 20.dp))
+
             SectionHeader(stringResource(R.string.settings_data))
 
             Text(
@@ -461,6 +610,16 @@ fun SettingsScreen(
         )
     }
 
+    if (showGeminiKeyDialog) {
+        GeminiKeyDialog(
+            onSave = { key ->
+                onSaveGeminiKey(key)
+                showGeminiKeyDialog = false
+            },
+            onDismiss = { showGeminiKeyDialog = false },
+        )
+    }
+
     if (showDeleteDialog) {
         DeleteAllDialog(
             onExportFirst = {
@@ -532,4 +691,14 @@ private fun SectionHeader(text: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(bottom = 10.dp),
     )
+}
+
+private fun BillScanFailure.keyTestErrorRes(): Int = when (this) {
+    BillScanFailure.MISSING_API_KEY -> R.string.scan_error_missing_key
+    BillScanFailure.INVALID_API_KEY -> R.string.gemini_key_invalid
+    BillScanFailure.RATE_LIMITED -> R.string.scan_error_rate_limited
+    BillScanFailure.NETWORK -> R.string.scan_error_network
+    BillScanFailure.SERVER -> R.string.scan_error_server
+    BillScanFailure.UNREADABLE_RESPONSE -> R.string.scan_error_unreadable
+    BillScanFailure.EMPTY_BILL -> R.string.scan_error_empty
 }

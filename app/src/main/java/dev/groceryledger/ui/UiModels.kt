@@ -11,6 +11,8 @@ import dev.groceryledger.domain.model.CategoryTotal
 import dev.groceryledger.domain.model.Expense
 import dev.groceryledger.domain.model.SpendingSummary
 import dev.groceryledger.domain.model.WeekStart
+import dev.groceryledger.domain.scan.BillDateStatus
+import dev.groceryledger.domain.scan.BillScanFailure
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -178,4 +180,49 @@ sealed interface UpdateUiState {
         val release: ReleaseInfo,
         val reason: UpdateInstallFailure,
     ) : UpdateUiState
+}
+
+sealed interface KeyTestState {
+    data object Idle : KeyTestState
+    data object Testing : KeyTestState
+    data object Valid : KeyTestState
+    data class Failed(val reason: BillScanFailure) : KeyTestState
+}
+
+data class ReviewedBillItem(
+    val id: Long,
+    val name: String,
+    val amountPaise: Long,
+    val quantityMilli: Long? = null,
+    val unit: String? = null,
+    val category: String = Categories.UNCATEGORIZED,
+    val isSelected: Boolean = true,
+    val isPossibleDuplicate: Boolean = false,
+)
+
+data class ReviewedBill(
+    val id: Long,
+    val storeName: String,
+    val date: LocalDate,
+    val dateStatus: BillDateStatus,
+    val printedTotalPaise: Long? = null,
+    val ignoredFeesNote: String = "",
+    val items: List<ReviewedBillItem> = emptyList(),
+)
+
+sealed interface ScanUiState {
+    data object Idle : ScanUiState
+    data class SourcePicker(val hasApiKey: Boolean) : ScanUiState
+    data class CameraBatch(val capturedCount: Int) : ScanUiState
+    data class Scanning(val current: Int, val total: Int) : ScanUiState
+    data class Review(
+        val bills: List<ReviewedBill>,
+        val skippedCount: Int = 0,
+        val isSaving: Boolean = false,
+    ) : ScanUiState
+    data class Failed(
+        val reason: BillScanFailure,
+        val detail: String? = null,
+        val hasApiKey: Boolean = true,
+    ) : ScanUiState
 }

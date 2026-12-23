@@ -2,7 +2,7 @@
 
 This is the map for LLM sessions and humans joining the project. It complements the requirements and code; it does not replace either.
 
-- **Machine-readable graph:** [`docs/knowledge-graph.json`](knowledge-graph.json) - 92 nodes, 151 edges
+- **Machine-readable graph:** [`docs/knowledge-graph.json`](knowledge-graph.json) - 100 nodes, 177 edges
 - **LLM handoff:** [`AGENTS.md`](../AGENTS.md)
 - **Requirements + completion matrix:** [`REQUIREMENTS.md`](../REQUIREMENTS.md)
 - **Architecture:** [`docs/ARCHITECTURE.md`](ARCHITECTURE.md)
@@ -11,7 +11,7 @@ This is the map for LLM sessions and humans joining the project. It complements 
 
 Last updated: 23 December 2026.
 
-Current release: **1.6.0** (versionCode 14), promoted from `## Unreleased` in `CHANGELOG.md`. This release adds Room schema v5, global item search, unit-price history mode with Compose axis labels, editable shopping list with autocomplete, clickable % category breakdown, horizontal month swipe, large-font dot indicator, coordinator/dialog extractions, typed `AppScreen` navigation, updater/widget/CSV hardening, R8 release shrinking (~1.79 MB, down from ~7.80 MB), and GitHub Actions CI.
+Current release: **1.7.0** (versionCode 15), promoted from `## Unreleased` in `CHANGELOG.md`: opt-in **Bill & Blinkit Order Scanner** (`domain/scan`, `data/scan`, `ui/scan`, `ScanCoordinator`, Share Sheet `ACTION_SEND`/`ACTION_SEND_MULTIPLE`, `store: false` Gemini `v1/interactions`, Keystore-encrypted `gemini_key.enc` outside `datastore/` backup allowlist, immediate `scan_tmp/` cleanup + startup sweep, Indian date & fee filtering, Review duplicate detection & atomic `addBatch`; 194 JVM tests / 32 suites, lint 0 errors / 28 warnings, R8 APK ~1.90 MB, +107 KB over 1.6.0).
 
 ## How to use it in a new session
 
@@ -46,8 +46,10 @@ flowchart TD
     Root --> Search[ItemSearchScreen]
     Root --> Shopping[ShoppingListScreen]
     Root --> Settings[SettingsScreen]
+    Root --> Scan[BillScanScreen]
     Calendar --> Day[DaySheet]
     Calendar --> Entry[EntrySheet]
+    Calendar --> Scan
     Search --> History[PriceHistorySheet]
     Day --> History
     Settings --> SettingsDlg[SettingsDialogs]
@@ -58,10 +60,14 @@ flowchart TD
     VM --> Repo[Repository interfaces]
     VM --> BackupCoord[BackupCoordinator]
     VM --> UpdateCoord[UpdateCoordinator]
+    VM --> ScanCoord[ScanCoordinator]
     BackupCoord --> Backup[CsvBackupManager]
     UpdateCoord --> Update[GitHubUpdateChecker]
     UpdateCoord --> Downloader[ApkDownloader]
     UpdateCoord --> Installer[ApkInstaller]
+    ScanCoord --> DataScan[data/scan: Scanner/KeyStore/Media]
+    ScanCoord --> DomainScan[domain/scan: Normalizer]
+    DataScan --> Gemini[Gemini API v1/interactions]
 
     Repo --> Room["Room v5: expenses + item_catalog + categories + shopping_items"]
     Repo --> DataStore[DataStore settings]
@@ -102,10 +108,12 @@ flowchart TD
 | UI architecture: coordinators, typed `AppScreen`, `testTagsAsResourceId` | Done | `ui/UpdateCoordinator.kt`, `BackupCoordinator.kt`, `GroceryLedgerApp.kt` |
 | Manual GitHub Releases update check (HTTPS + trusted GitHub hosts) | Done | `data/update/`, `ui/settings/` |
 | In-app download, progress fallback, startup cleanup, strict signing check | Done | `data/update/ApkDownloader.kt`, `ApkVerifier.kt`, `ApkInstaller.kt` |
-| Signed R8-shrunk release build (~1.79 MB, down from ~7.80 MB) | Done | `app/build.gradle.kts`, `app/proguard-rules.pro` |
+| Signed R8-shrunk release build (~1.90 MB 1.7.0; +107 KB over 1.6.0 ~1.79 MB) | Done | `app/build.gradle.kts`, `app/proguard-rules.pro` |
+| Bill & Blinkit order scanner *(opt-in)* | Done | `domain/scan/`, `data/scan/`, `ui/scan/`, `ScanCoordinator.kt`, `MainActivity.kt` |
+| Share Sheet bill import (`ACTION_SEND`/`SEND_MULTIPLE`) | Done | `AndroidManifest.xml`, `MainActivity.kt`, `GroceryLedgerApp.kt` |
 | GitHub Actions CI (`testDebugUnitTest` + `lintDebug` on `main`) | Done | `.github/workflows/ci.yml` |
-| Unit, Room v5, CSV, update/download, widget, and Compose/Robolectric tests | Done — 152 JVM tests (27 suites) + 9 instrumentation + 10 AVD tests (3 suites) | `app/src/test/`, `app/src/androidTest/` |
-| Lint / build | Done — 0 lint errors (26 warnings) | `./gradlew lintDebug` |
+| Unit, Room v5, CSV, scan, update/download, widget, and Compose/Robolectric tests | Done — 194 JVM tests (32 suites) + 9 instrumentation + 10 AVD tests (3 suites) | `app/src/test/`, `app/src/androidTest/` |
+| Lint / build | Done — 0 lint errors (28 warnings) | `./gradlew lintDebug` |
 | Physical-device visual/performance QA | Pending | Needs a real phone |
 | Automatic update checks | Deferred | Decision needed on privacy/UX |
 | Spend-intensity shading | Deferred optional requirement | `REQUIREMENTS.md` |
@@ -121,7 +129,7 @@ Full per-requirement status is in `REQUIREMENTS.md` section 17.
 5. CSV is versioned (`format_version=3`, category plus quantity/unit); older app versions must reject newer files.
 6. Room schema changes are additive with migrations; no destructive migrations. The database is at **schema v5** (`MIGRATION_4_5`, `5.json` exported): composite indices on `expenses` plus catalog `last_category`, `last_quantity_milli`, and `last_unit` columns.
 7. `applicationId` (`dev.groceryledger`) and the release signing key never change.
-8. Network use is limited to the user-started GitHub update check and APK download. No analytics, ads, or sync. `REQUEST_INSTALL_PACKAGES` exists only to hand a verified APK to Android's installer.
+8. Network use is limited to the user-started GitHub update check/APK download and the opt-in, user-initiated Gemini API bill/order scan (`POST /v1/interactions` with `store: false`, `GET /v1/models/gemini-helium` only for manual **Test key**; Keystore-encrypted key excluded from backups). No analytics, ads, sync, or new Gradle deps. `REQUEST_INSTALL_PACKAGES` exists only to hand a verified APK to Android's installer.
 9. UI → ViewModel → repository interfaces → Room/CSV; UI never imports Room entities.
 10. All user-facing strings live in resources; keep accessibility and large-font behavior.
 
@@ -169,6 +177,10 @@ The list lives in its own `shopping_items` table (schema v4) and is never export
 
 File picker → `BackupCoordinator` → `CsvBackupManager.analyze` (bounded 25 MB streaming byte read before UTF-8 decode; exports use `"wt"` truncation) → `CsvBackup.analyze` (validate, dedupe by UID) → preview → `importAll` (`insertAllIgnore`) → single-pass `rebuildCatalog()` (`upsertAll`) → totals/suggestions refresh.
 
+### Bill & Blinkit order scanner
+
+Share Sheet (`ACTION_SEND`/`ACTION_SEND_MULTIPLE` for `image/*` and `application/pdf` into `MainActivity` `singleTop`) or calendar **Scan bill** FAB → `ScanCoordinator` → `BillMediaPreprocessor` (EXIF/2048 px JPEG or `%PDF-` check in `cache/scan_tmp/`, immediate `finally`/`NonCancellable` delete + startup sweep) → `GeminiBillScanner` (`POST /v1/interactions` with `store: false` and Keystore-encrypted `gemini_key.enc` outside the `datastore/` backup allowlist) → `BillScanNormalizer` (ISO/Indian dates, future clamp, fee stripping) → `markDuplicates` → `BillScanScreen` Review → transactional `addBatch`.
+
 ### Update check and install
 
 Settings “Check for updates” → `UpdateCoordinator` → `GitHubUpdateChecker` (HTTPS + trusted GitHub hosts only) → GitHub `/releases/latest` → semver comparison → dialog with notes (`UpdateDialogs`). **Download and install** → `ApkDownloader` (cache, 100 MB cap, `expectedSizeBytes` progress fallback, GitHub SHA-256 digest, copy cleanup, startup `cleanupStaleUpdates` daemon thread) → `ApkVerifier` (null-safe API 28+/33+ package, higher versionCode, strict rotation/multi-signer check) → `ApkInstaller` (FileProvider) → Android's package installer. **Open release page** remains the browser fallback.
@@ -178,7 +190,7 @@ Settings “Check for updates” → `UpdateCoordinator` → `GitHubUpdateChecke
 - Repository: <https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app>
 - Releases: <https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app/releases>
 - Update API: `https://api.github.com/repos/chethankumarsk/personal_grocery_cost_tracker_phone_app/releases/latest`
-- Latest published release: **`v1.6.0`** (versionCode 14), with signed APK asset and `.sha256` file on GitHub Releases (authoritative checksum).
+- Latest published release: **`v1.7.0`** (versionCode 15), with signed APK asset and `.sha256` file on GitHub Releases (authoritative checksum).
 - GitHub Releases is preferred over raw Git tags because it provides release notes, a stable latest release, a signed APK asset, and a SHA-256 digest for verification.
 
 ## Maintaining the graph

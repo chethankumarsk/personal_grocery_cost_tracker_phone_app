@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import dev.groceryledger.domain.date.DateRange
 import dev.groceryledger.domain.model.Categories
 import dev.groceryledger.domain.model.Expense
+import dev.groceryledger.domain.repository.NewExpense
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -477,5 +478,67 @@ class OfflineExpenseRepositoryTest {
     fun updateRejectsNonPositiveAmount(): Unit = runBlocking {
         val milk = repository.add("Milk", 6_000L, date)
         repository.update(milk.id, "Milk", -100L, date)
+    }
+
+    @Test
+    fun entriesForDateReturnsOnlyEntriesOnRequestedDate() = runBlocking {
+        repository.add("Milk", 6_000L, date)
+        repository.add("Bread", 4_000L, date)
+        repository.add("Rice", 12_000L, date.plusDays(1))
+
+        val dayEntries = repository.entriesForDate(date)
+        assertEquals(listOf("Milk", "Bread"), dayEntries.map { it.name })
+        assertTrue(repository.entriesForDate(date.minusDays(1)).isEmpty())
+    }
+
+    @Test
+    fun addBatchInsertsAtomicallyCanonicalizesCategoriesAndRefreshesCatalogOncePerName() = runBlocking {
+        assertTrue(repository.addCategory("Dairy"))
+        assertEquals(0, repository.addBatch(emptyList()))
+
+        val inserted = repository.addBatch(
+            listOf(
+                NewExpense("Milk", 6_000L, date, category = "dairy", quantityMilli = 1_000L, unit = "L"),
+                NewExpense("  milk  ", 6_500L, date, category = "DAIRY", quantityMilli = 1_000L, unit = "L"),
+                NewExpense("Paneer", 9_000L, date, category = "New Cat", quantityMilli = 200L, unit = "g"),
+                NewExpense("Eggs", 7_000L, date, category = Categories.UNCATEGORIZED, quantityMilli = 6L, unit = "invalid"),
+            ),
+        )
+
+        assertEquals(4, inserted)
+        assertEquals(4, database.expenseDao().count())
+        assertEquals(listOf("Dairy", "New Cat"), repository.observeCategories().first())
+
+        val entries = repository.entriesForDate(date)
+        assertEquals("Dairy", entries[0].category)
+        assertEquals("Dairy", entries[1].category)
+        assertEquals("New Cat", entries[2].category)
+        assertNull(entries[3].quantityMilli)
+        assertNull(entries[3].unit)
+
+        val milkSuggestion = repository.observeSuggestions("milk").first().single()
+        assertEquals(2, milkSuggestion.usageCount)
+        assertEquals(6_500L, milkSuggestion.lastPricePaise)
+        assertEquals("Dairy", milkSuggestion.category)
+    }
+
+    @Test
+    fun addBatchRollsBackWhenAnyEntryIsInvalid() = runBlocking {
+        var failed = false
+        try {
+            repository.addBatch(
+                listOf(
+                    NewExpense("Milk", 6_000L, date, category = "Dairy"),
+                    NewExpense("Bad", 0L, date, category = "Dairy"),
+                ),
+            )
+        } catch (_: IllegalArgumentException) {
+            failed = true
+        }
+
+        assertTrue(failed)
+        assertEquals(0, database.expenseDao().count())
+        assertEquals(0, database.itemCatalogDao().count())
+        assertTrue(repository.observeCategories().first().isEmpty())
     }
 }

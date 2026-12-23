@@ -4,9 +4,9 @@
   "project": {
     "name": "Grocery Ledger",
     "package": "dev.groceryledger",
-    "version": "1.6.0",
-    "version_code": 14,
-    "status": "v1 + categories + filter/totals (% share) + price history (Total/per-unit) + item search + budget + unit price + editable shopping list + widget + in-app update + Room v5 + R8 + CI implemented; physical-device QA pending",
+    "version": "1.7.0",
+    "version_code": 15,
+    "status": "v1 + categories + filter/totals (% share) + price history (Total/per-unit) + item search + budget + unit price + editable shopping list + widget + in-app update + Room v5 + R8 + CI + opt-in bill & Blinkit order scanner implemented (1.7.0); physical-device QA pending",
     "repository": "https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app",
     "min_sdk": 26,
     "target_sdk": 36,
@@ -18,7 +18,7 @@
       "DataStore",
       "Coroutines"
     ],
-    "last_verified": "152 JVM tests (27 suites) + 9 instrumentation tests + 10 AVD tests (3 suites); lint 0 errors (26 warnings); R8 release APK ~1.79 MB (down from ~7.80 MB); CI active"
+    "last_verified": "194 JVM tests (32 suites) + 9 instrumentation tests + 10 AVD tests (3 suites); lint 0 errors (28 warnings); R8 release APK ~1.90 MB (+107 KB over 1.6.0 ~1.79 MB); CI active"
   },
   "read_order": [
     "AGENTS.md",
@@ -49,7 +49,7 @@
       "label": "MainActivity",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/MainActivity.kt",
-      "summary": "Single activity; enables edge-to-edge and hosts the Compose tree."
+      "summary": "Single activity (launchMode=singleTop); enables edge-to-edge, hosts the Compose tree, and extracts ACTION_SEND/ACTION_SEND_MULTIPLE bill URIs (clearing extras/clipData)."
     },
     {
       "id": "app.container",
@@ -57,7 +57,7 @@
       "label": "AppContainer",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/AppContainer.kt",
-      "summary": "Manual dependency wiring for Room, repositories, settings, backup, and update checker."
+      "summary": "Manual dependency wiring for Room, repositories, settings, backup, update checker, Gemini keystore, media preprocessor, and bill scanner."
     },
     {
       "id": "vm.main",
@@ -65,7 +65,7 @@
       "label": "MainViewModel",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/MainViewModel.kt",
-      "summary": "Owns selected date/month, category filter, totals, day sheet, editor (focusRequestId, restored fields), autocomplete, recent-item chips, item search, shopping suggestions, and snackbar events. Delegates update and backup flows to UpdateCoordinator and BackupCoordinator."
+      "summary": "Owns selected date/month, category filter, totals, day sheet, editor (focusRequestId, restored fields), autocomplete, recent-item chips, item search, shopping suggestions, and snackbar events. Delegates update, backup, and bill-scan flows to UpdateCoordinator, BackupCoordinator, and ScanCoordinator."
     },
     {
       "id": "ui.root",
@@ -73,7 +73,7 @@
       "label": "GroceryLedgerApp composable",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/GroceryLedgerApp.kt",
-      "summary": "Theme, typed AppScreen navigation (Calendar, ShoppingList, Settings, Search), shared navigateBackToCalendar(), testTagsAsResourceId = true, lifecycle refresh, snackbar events, and overlay sheet hosting."
+      "summary": "Theme, typed AppScreen navigation (Calendar, ShoppingList, Settings, Search), shared navigateBackToCalendar(), testTagsAsResourceId = true, lifecycle refresh, snackbar events, sharedBillUris handoff, and BillScanScreen/PriceHistorySheet overlays."
     },
     {
       "id": "ui.calendar",
@@ -81,7 +81,7 @@
       "label": "CalendarScreen",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/calendar/CalendarScreen.kt",
-      "summary": "Month header with Search button, summary card, clickable By category card with % share, weekday header, horizontal month swipe on MonthGrid, large-font dot indicator on DayCell, FAB, and day sheet trigger."
+      "summary": "Month header with Search button, summary card, clickable By category card with % share, weekday header, horizontal month swipe on MonthGrid, large-font dot indicator on DayCell, stacked Scan bill + Add item FABs, and day sheet trigger."
     },
     {
       "id": "ui.day-sheet",
@@ -121,7 +121,7 @@
       "label": "SettingsScreen",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/settings/SettingsScreen.kt",
-      "summary": "Week start, theme, monthly budget, category rename/delete, CSV export/import, delete all, update check, about, and delegates dialog UI to SettingsDialogs and UpdateDialogs."
+      "summary": "Week start, theme, monthly budget, category rename/delete, Bill scanning (AI) section (masked Gemini key, Test/Remove key, model chips), CSV export/import, delete all, update check, about, and delegates dialog UI to SettingsDialogs and UpdateDialogs."
     },
     {
       "id": "ui.theme",
@@ -185,7 +185,7 @@
       "label": "Room storage and offline repositories",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/data/local",
-      "summary": "Room schema v5 (5.json exported, additive MIGRATION_4_5), composite indices on expenses, canonical Locale.ROOT categories, positive-amount enforcement, idempotent insertIgnore/insertAllIgnore, shopping list CRUD, undo restore, single-pass catalog rebuild, and clear-all."
+      "summary": "Room schema v5 (5.json exported, additive MIGRATION_4_5), composite indices on expenses, entriesForDate & transactional addBatch, canonical Locale.ROOT categories, positive-amount enforcement, idempotent insertIgnore/insertAllIgnore, shopping list CRUD, undo restore, single-pass catalog rebuild, and clear-all."
     },
     {
       "id": "data.catalog",
@@ -217,7 +217,7 @@
       "label": "DataStore settings",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/data/settings/DataStoreSettingsRepository.kt",
-      "summary": "Persists week start, theme, and optional monthly_budget_paise with safe defaults for missing or unknown values."
+      "summary": "Persists week start, theme, optional monthly_budget_paise, and scan_model (gemini-helium / gemini-3.5-flash-lite) with safe defaults for missing or unknown values."
     },
     {
       "id": "data.update",
@@ -457,7 +457,7 @@
       "label": "JVM and instrumentation test suite",
       "status": "done",
       "path": "app/src/test + app/src/androidTest",
-      "summary": "152 JVM tests across 27 suites plus 9 instrumentation tests (Room migrations 1->2, 2->3, 3->4, 4->5, 1->5 and ApkVerifierTest)."
+      "summary": "194 JVM tests across 32 suites (incl. 42 new bill-scan unit/Compose tests) plus 9 instrumentation tests (Room migrations 1->2, 2->3, 3->4, 4->5, 1->5 and ApkVerifierTest)."
     },
     {
       "id": "doc.price-history-design",
@@ -523,7 +523,7 @@
       "label": "GitHub Releases API/page",
       "status": "done",
       "path": "https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app/releases",
-      "summary": "Update source. Latest published release is v1.6.0 (versionCode 14) with signed APK asset and .sha256."
+      "summary": "Update source. Latest published release is v1.7.0 (versionCode 15) with signed APK asset and .sha256."
     },
     {
       "id": "status.v1",
@@ -757,6 +757,70 @@
       "status": "done",
       "path": "../grocery_ledger_avd_aehd_automation",
       "summary": "10 UiAutomator black-box tests across 3 suites (AppSmokeTest, AddEntrySheetTest, FeatureFlowsTest) run on AVD gl36."
+    },
+    {
+      "id": "domain.scan",
+      "type": "module",
+      "label": "Bill scan domain models and normalizer",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/domain/scan",
+      "summary": "Pure Kotlin BillMediaPayload, BillScanContext, BillScanner interface, BillScanNormalizer (strict ISO/Indian dates, future clamping, fee-line stripping, duplicate marking, quantity/category normalization), and result/failure types. Zero Android/org.json imports."
+    },
+    {
+      "id": "data.scan",
+      "type": "module",
+      "label": "Gemini bill scanner, keystore, and media preprocessor",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/data/scan",
+      "summary": "GeminiBillScanner (POST /v1/interactions with store: false, GET /v1/models/gemini-helium for manual Test key), GeminiBillJson, GeminiKeyStore (AndroidKeyStore AES-256-GCM gemini_key.enc outside datastore/ backup allowlist), and BillMediaPreprocessor (EXIF/2048px JPEG, 10 MB PDF %PDF- check, immediate scan_tmp cleanup)."
+    },
+    {
+      "id": "ui.scan-coordinator",
+      "type": "file",
+      "label": "ScanCoordinator",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/ui/ScanCoordinator.kt",
+      "summary": "Manages ScanUiState, camera batch temp files with immediate finally/NonCancellable cleanup, sequential extraction, duplicate marking, atomic addBatch save, maskedKey, and KeyTestState."
+    },
+    {
+      "id": "ui.scan-screen",
+      "type": "file",
+      "label": "BillScanScreen",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/ui/scan/BillScanScreen.kt",
+      "summary": "Source picker, camera batch capture, OpenMultipleDocuments picker, progress view, error mapping, and Review flow (BillReviewComponents: bill cards, date picker, item edit/add dialog, mismatch warning, duplicate badge, discard prompt)."
+    },
+    {
+      "id": "feature.bill-scan",
+      "type": "feature",
+      "label": "Bill and Blinkit order scanner",
+      "status": "done",
+      "path": "domain/scan + data/scan + ui/scan",
+      "summary": "Opt-in AI scanner for Blinkit/Zepto/Instamart/DMart PDFs and screenshots/photos via FAB or camera/picker. User-supplied Gemini API key, store: false, model toggle (gemini-helium / gemini-3.5-flash-lite), Indian dates, fee ignoring, review with duplicate detection, atomic batch save, zero-storage cleanup."
+    },
+    {
+      "id": "feature.share-sheet",
+      "type": "feature",
+      "label": "Share Sheet bill import",
+      "status": "done",
+      "path": "MainActivity.kt + AndroidManifest.xml",
+      "summary": "ACTION_SEND and ACTION_SEND_MULTIPLE intent filters (singleTop, image/* and application/pdf) hand shared bills/PDFs straight into ScanCoordinator and clear intent extras/clipData."
+    },
+    {
+      "id": "req.bill-scan",
+      "type": "requirement_group",
+      "label": "SCAN requirements",
+      "status": "done",
+      "path": "REQUIREMENTS.md",
+      "summary": "SCAN-1..SCAN-8 implemented (1.7.0): opt-in Gemini v1/interactions (store: false), BYO Keystore-encrypted key excluded from backups, Share Sheet + camera/picker batch, Indian dates & fee filtering, review with duplicate detection & atomic save, immediate temp cleanup."
+    },
+    {
+      "id": "external.gemini-api",
+      "type": "external",
+      "label": "Gemini API (opt-in)",
+      "status": "done",
+      "path": "https://generativelanguage.googleapis.com",
+      "summary": "User-initiated POST /v1/interactions (store: false) with user-supplied API key, and GET /v1/models/gemini-helium for manual Test key only."
     }
   ],
   "edges": [
@@ -1514,6 +1578,136 @@
       "from": "test.unit",
       "to": "domain.shopping",
       "type": "tests"
+    },
+    {
+      "from": "ui.root",
+      "to": "ui.scan-screen",
+      "type": "renders"
+    },
+    {
+      "from": "ui.calendar",
+      "to": "ui.scan-screen",
+      "type": "opens"
+    },
+    {
+      "from": "vm.main",
+      "to": "ui.scan-coordinator",
+      "type": "delegates_to"
+    },
+    {
+      "from": "ui.scan-coordinator",
+      "to": "data.scan",
+      "type": "uses"
+    },
+    {
+      "from": "ui.scan-coordinator",
+      "to": "domain.scan",
+      "type": "uses"
+    },
+    {
+      "from": "ui.scan-coordinator",
+      "to": "domain.repositories",
+      "type": "uses"
+    },
+    {
+      "from": "data.scan",
+      "to": "domain.scan",
+      "type": "implements"
+    },
+    {
+      "from": "data.scan",
+      "to": "domain.money",
+      "type": "uses"
+    },
+    {
+      "from": "data.scan",
+      "to": "domain.models",
+      "type": "uses"
+    },
+    {
+      "from": "data.scan",
+      "to": "external.gemini-api",
+      "type": "queries"
+    },
+    {
+      "from": "ui.scan-screen",
+      "to": "domain.scan",
+      "type": "depends_on"
+    },
+    {
+      "from": "ui.scan-screen",
+      "to": "domain.money",
+      "type": "depends_on"
+    },
+    {
+      "from": "ui.settings",
+      "to": "data.scan",
+      "type": "configures"
+    },
+    {
+      "from": "entry.activity",
+      "to": "feature.share-sheet",
+      "type": "handles"
+    },
+    {
+      "from": "feature.share-sheet",
+      "to": "ui.scan-coordinator",
+      "type": "triggers"
+    },
+    {
+      "from": "feature.share-sheet",
+      "to": "feature.bill-scan",
+      "type": "feeds"
+    },
+    {
+      "from": "feature.bill-scan",
+      "to": "domain.scan",
+      "type": "depends_on"
+    },
+    {
+      "from": "feature.bill-scan",
+      "to": "data.scan",
+      "type": "implemented_by"
+    },
+    {
+      "from": "feature.bill-scan",
+      "to": "ui.scan-coordinator",
+      "type": "implemented_by"
+    },
+    {
+      "from": "feature.bill-scan",
+      "to": "ui.scan-screen",
+      "type": "surfaces_in"
+    },
+    {
+      "from": "feature.bill-scan",
+      "to": "ui.settings",
+      "type": "surfaces_in"
+    },
+    {
+      "from": "feature.bill-scan",
+      "to": "req.bill-scan",
+      "type": "implements"
+    },
+    {
+      "from": "feature.bill-scan",
+      "to": "test.unit",
+      "type": "tested_by"
+    },
+    {
+      "from": "test.unit",
+      "to": "domain.scan",
+      "type": "tests"
+    },
+    {
+      "from": "test.unit",
+      "to": "data.scan",
+      "type": "tests"
+    },
+    {
+      "from": "app.container",
+      "to": "data.scan",
+      "type": "wires"
     }
   ]
 }

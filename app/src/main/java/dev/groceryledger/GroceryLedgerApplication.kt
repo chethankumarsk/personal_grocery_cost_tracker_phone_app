@@ -1,6 +1,7 @@
 package dev.groceryledger
 
 import android.app.Application
+import dev.groceryledger.data.scan.BillMediaPreprocessor
 import dev.groceryledger.data.update.ApkDownloader
 import dev.groceryledger.data.update.ApkVerification
 import java.io.File
@@ -18,6 +19,11 @@ class GroceryLedgerApplication : Application() {
                     ApkDownloader.cleanupStaleUpdates(File(cacheDir, "updates")) { file ->
                         container.apkVerifier.verify(file) is ApkVerification.Valid
                     }
+                }
+                runCatching {
+                    BillMediaPreprocessor.cleanupTempFiles(
+                        File(cacheDir, BillMediaPreprocessor.TEMP_DIR_NAME),
+                    )
                 }
             },
             "update-cache-cleanup",

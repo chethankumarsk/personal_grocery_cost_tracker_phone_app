@@ -8,17 +8,17 @@
 
 ## 0. Implementation status (23 December 2026)
 
-- v1, categories, category management, clickable monthly category totals with percentage share, global item search, unit-price history mode, editable shopping list with autocomplete, R8 shrinking, CI, and both update paths are implemented in Kotlin + Jetpack Compose with Room (schema v5) and DataStore.
-- JVM test suite: **152 tests across 27 suites** covering domain logic (`₹1L`/`₹1Cr` compact rollover, negative formatting, quantity overflow guard), CSV v1–v3, Room repository behavior, category management/totals/filtering, recent-item chips, price history & unit-price history, budget, unit prices, shopping list & converter, widget provider, update parsing/versioning (HTTPS/host validation), release-note formatting, APK download verification/cleanup, entry-sheet state & refocus, activity launch, item search, settings/budget dialog, large-font layouts, and calendar/month-swipe/add-entry UI flows.
+- v1, categories, category management, clickable monthly category totals with percentage share, global item search, unit-price history mode, editable shopping list with autocomplete, R8 shrinking, CI, and both update paths are implemented in Kotlin + Jetpack Compose with Room (schema v5) and DataStore. An opt-in **Bill & Blinkit Order Scanner** is also implemented in 1.7.0 (see section 5.16 and `CHANGELOG.md`).
+- JVM test suite: **194 tests across 32 suites** covering domain logic (`₹1L`/`₹1Cr` compact rollover, negative formatting, quantity overflow guard), bill scan normalization & Gemini API/keystore/media preprocessing, CSV v1–v3, Room repository behavior (incl. `entriesForDate` and transactional `addBatch`), category management/totals/filtering, recent-item chips, price history & unit-price history, budget, unit prices, shopping list & converter, widget provider, update parsing/versioning (HTTPS/host validation), release-note formatting, APK download verification/cleanup, entry-sheet state & refocus, activity launch (incl. AI scan Settings & key dialog), bill scan UI/review flows, item search, settings/budget dialog, large-font layouts, and calendar/month-swipe/add-entry/scan-FAB UI flows.
 - Instrumentation tests (**9**): `GroceryDatabaseMigrationTest` covers `1→2`, `2→3`, `3→4`, `4→5`, and chained `1→5` migrations (preserving entries, seeding presets, adding composite indices, backfilling catalog metadata); `ApkVerifierTest` (4) accepts a correctly signed newer build and rejects same-version, wrong-package, and non-APK files.
 - Black-box AVD automation (`grocery_ledger_avd_aehd_automation`): **10 UiAutomator tests across 3 suites** (`AppSmokeTest`, `AddEntrySheetTest`, `FeatureFlowsTest`).
-- Debug and signed release APKs build; R8 minification and resource shrinking reduce `app-release.apk` to **~1.79 MB** (down from ~7.80 MB). `lintDebug` reports **0 errors (26 warnings)**.
+- Debug and signed release APKs build; R8 minification and resource shrinking keep 1.7.0 `app-release.apk` at **~1.90 MB** (`+107 KB` over 1.6.0 baseline `~1.79 MB`, down from ~7.80 MB; zero new Gradle dependencies) with the bill scanner. `lintDebug` reports **0 errors (28 warnings)**.
 - CI workflow `.github/workflows/ci.yml` runs `:app:testDebugUnitTest` and `:app:lintDebug` on push and pull requests to `main`.
-- Release package: `dev.groceryledger`; version **1.6.0 / versionCode 14**; minSdk 26, compile/target SDK 36.
+- Release package: `dev.groceryledger`; version **1.7.0 / versionCode 15**; minSdk 26, compile/target SDK 36.
 - Release keystore created outside the repository; the first real install should use the signed release APK.
-- Network is used only for the user-initiated GitHub Releases check and the update APK download the user explicitly starts.
+- Network is used only for the user-initiated GitHub Releases check/download and the opt-in, user-initiated Gemini API bill/order scan (plus manual **Test key**).
 - LLM/developer context: `AGENTS.md`, `docs/KNOWLEDGE_GRAPH.md`, and the machine-readable `docs/knowledge-graph.json`.
-- GitHub release **v1.6.0** is the latest published release; the update checker resolves it. The 1.4.0 → 1.5.2 upgrade still needs a physical-device pass.
+- GitHub release **v1.7.0** is the latest published release; the update checker resolves it. The 1.4.0 → 1.5.2 upgrade still needs a physical-device pass.
 - Remaining: manual visual/performance QA on a physical Android phone and an end-to-end in-app update test against a published newer release.
 
 ---
@@ -252,6 +252,17 @@ With Sunday week start, the week containing 29 Oct is 25–31 Oct and totals ₹
 - **SRCH-2 (Must):** Each row shows the item name, non-Uncategorized category, last price (with unit price when recorded) and date, and purchase count.
 - **SRCH-3 (Must):** Tapping a result opens `PriceHistorySheet` directly; closing it returns to search with the query intact, while editing an entry switches to Calendar so the editor renders.
 
+### 5.16 Bill & Blinkit order scanner *(opt-in)*
+
+- **SCAN-1 (Must):** Accepts PDFs and images via Android Share Sheet (`ACTION_SEND`/`ACTION_SEND_MULTIPLE`, `singleTop`, `image/*` and `application/pdf`, e.g., Blinkit, Zepto, Instamart, DMart) and via the calendar **Scan bill** FAB (batch camera capture or `OpenMultipleDocuments`). Clears shared intent extras/`clipData` after handling.
+- **SCAN-2 (Must):** Calls `POST https://generativelanguage.googleapis.com/v1/interactions` with `store: false` only when the user starts a scan, using the selected model (`gemini-helium` default or `gemini-3.5-flash-lite`) and the user's own API key. `GET /v1/models/gemini-helium` is invoked only by manual **Test key**. Zero analytics, ads, background sync, or new Gradle dependencies.
+- **SCAN-3 (Must):** Encrypts the user's API key via `AndroidKeyStore` (`AES/GCM/NoPadding`, 256-bit key) in `gemini_key.enc` outside the `datastore/` backup allowlist (`backup_rules.xml` and `data_extraction_rules.xml`), zeroing plaintext buffers and never persisting raw keys in saved instance state.
+- **SCAN-4 (Must):** Preprocesses media in `cache/scan_tmp/` (`%PDF-` check + 10 MB cap; images EXIF-rotated/scaled to ≤ 2048 px JPEG + 4 MB cap), deletes temp files immediately in `finally`/`NonCancellable` blocks after extraction or dismissal, and sweeps stale temp files on app startup.
+- **SCAN-5 (Must):** `BillScanNormalizer` parses ISO and Indian date formats (`ResolverStyle.STRICT`), defaults missing dates to today and clamps future dates, drops blank/non-positive/invalid rows, enforces the 80-char name cap, resolves categories/units, and strips delivery, handling, surge, tip, and similar fee lines (surfacing `ignoredFeesNote`).
+- **SCAN-6 (Must):** Review screen displays store name, editable date capped at `today`, defaulted/clamped/fee badges, printed-total mismatch warning, possible-duplicate badges (pre-deselected against existing entries on that date), inline edit/add/remove item dialogs, partial-batch warning, and discard confirmation.
+- **SCAN-7 (Must):** Saving writes all selected reviewed items atomically inside a single Room transaction (`addBatch`), refreshing catalog metadata once per distinct normalized name.
+- **SCAN-8 (Must):** **Settings → Bill scanning (AI)** provides masked key status, **Set/Change/Test/Remove key**, inline exhaustive failure feedback, privacy note, and `GeminiScanModel` selection stored in DataStore (`scan_model`).
+
 ## 6. Data model
 
 Amounts are stored as 64-bit integer paise. Dates are stored as epoch days (`LocalDate.toEpochDay()`), not timestamps.
@@ -417,7 +428,7 @@ Calendar (home, AppScreen.Calendar)
 | S20 | Import a file while entries already exist | New entries merge in; existing entries are untouched |
 | S21 | Import a file with a newer `format_version` | Rejected with an "update the app" message; no data changes |
 | S22 | Tap Check for updates when the latest release is `v1.0.0` and the app is 1.0.0 | "You're up to date" dialog; no install action |
-| S23 | Tap Check for updates when `v1.6.0` is published and the app is 1.4.0 | Update dialog shows 1.6.0 and notes; Download and install verifies and opens Android's installer, and Open release page opens the browser |
+| S23 | Tap Check for updates when `v1.7.0` is published and the app is 1.4.0 | Update dialog shows 1.7.0 and notes; Download and install verifies and opens Android's installer, and Open release page opens the browser |
 | S24 | Tap Check for updates when the repository has no releases | Friendly "No releases yet" dialog |
 | S25 | Tap Check for updates while offline or rate-limited | Friendly failure message with retry/close; no crash |
 | S26 | Open Settings without tapping Check for updates | No network request is made |
@@ -470,7 +481,7 @@ Calendar (home, AppScreen.Calendar)
 | Item | Status |
 | --- | --- |
 | Physical-device visual and performance QA | Pending |
-| Publish the first GitHub release (`v1.1.0` or later) | Done - `v1.6.0` is the latest published release with signed APK |
+| Publish the first GitHub release (`v1.1.0` or later) | Done - `v1.7.0` is the latest published release with signed APK |
 | End-to-end in-app update against a published newer release | Partial: verified on the emulator (1.4.0 → 1.5.0 and 1.5.0 → 1.5.2, data intact); the 1.4.0 → 1.5.2 upgrade on a physical device is pending |
 | Optional Play Store publication | Not planned for v1 |
 
@@ -551,8 +562,8 @@ When adding a feature or field:
 ## 16. Definition of done (v1)
 
 - All **Must** requirements implemented and verified where device testing is not required.
-- Unit, database, CSV, update, download-verification, and UI tests pass (**152 JVM tests across 27 suites**, **9 instrumentation tests**, and **10 black-box AVD tests across 3 suites**); totals, week/month boundaries, suggestion ranking, import dedupe, CSV versioning, category rename/delete/filtering, monthly category totals & % share, recent-item chips, price history & unit-price mode, global item search, budget, unit prices, editable shopping list & converter, widget provider, update parsing/version comparison (HTTPS/host validation), release-note formatting, APK checksum/size/cleanup handling, entry-sheet state & refocus, large-font dot indicator, and UI smoke flows are covered.
-- `gradlew build` succeeds, CI (`.github/workflows/ci.yml`) runs `:app:testDebugUnitTest` and `:app:lintDebug` on push/PR to `main`, and Android Lint reports **0 errors (26 warnings)**.
+- Unit, database, CSV, bill-scanner, update, download-verification, and UI tests pass (**194 JVM tests across 32 suites**, **9 instrumentation tests**, and **10 black-box AVD tests across 3 suites**); totals, week/month boundaries, suggestion ranking, import dedupe, CSV versioning, category rename/delete/filtering, monthly category totals & % share, recent-item chips, price history & unit-price mode, global item search, budget, unit prices, editable shopping list & converter, widget provider, bill scan normalization/API/keystore/media/UI flows, update parsing/version comparison (HTTPS/host validation), release-note formatting, APK checksum/size/cleanup handling, entry-sheet state & refocus, large-font dot indicator, and UI smoke flows are covered.
+- `gradlew build` succeeds, CI (`.github/workflows/ci.yml`) runs `:app:testDebugUnitTest` and `:app:lintDebug` on push/PR to `main`, and Android Lint reports **0 errors (28 warnings)**.
 - Room schema JSON (`1.json`–`5.json`) is checked in and `GroceryDatabaseMigrationTest` covers `1→2`, `2→3`, `3→4`, `4→5`, and chained `1→5`.
 - UI code imports no Room entities; totals/date/formatting logic is unit-tested and independent of Android.
 - No hard-coded user-facing strings or colors; shared components and the design system are used.
@@ -597,6 +608,7 @@ When adding a feature or field:
 | SHOP-1..SHOP-4 | Done | Device-only shopping list (schema v4) with add, catalog autocomplete chips, edit dialog, check/delete/clear confirmation, and atomic conversion of checked priced items (inheriting latest category) into today's entries. |
 | WIDGET-1..WIDGET-3 | Done | Home-screen widget with today's total, light/dark green palette resources, `try/finally` `pendingResult.finish()`, and a quick-add action; refreshes on app pause and every 30 minutes. |
 | SRCH-1..SRCH-3 | Done | Global `ItemSearchScreen` from calendar top bar searches `item_catalog` and opens `PriceHistorySheet` (returning to search on close; switching to Calendar on edit). |
+| SCAN-1..SCAN-8 | Done | Opt-in Bill & Blinkit Order Scanner (`domain/scan`, `data/scan`, `ui/scan`, `ScanCoordinator`), Share Sheet `ACTION_SEND`/`ACTION_SEND_MULTIPLE`, `store: false` Gemini `v1/interactions` + manual `Test key`, Keystore-encrypted `gemini_key.enc` outside `datastore/` backup allowlist, immediate `scan_tmp/` cleanup + startup sweep, Indian date & fee filtering, Review duplicate detection & atomic `addBatch`. |
 
 ### 17.2 Non-functional requirements
 
@@ -610,8 +622,8 @@ When adding a feature or field:
 | NFR-6 | Done | minSdk 26; compile/target SDK 36. |
 | NFR-7 | Done | No analytics/ads/servers; manual GitHub check plus user-started APK download; backup disclosed. |
 | NFR-8 | Partial | Selected date and `AppScreen` survive process death; editor draft survives configuration changes but not process death. |
-| NFR-9 | Done | **152 JVM tests across 27 suites**, **9 instrumentation tests**, and **10 black-box AVD tests across 3 suites**. |
-| NFR-10 | Done | Release APK **~1.79 MB** with R8 minification and resource shrinking (down from ~7.80 MB); debug under 20 MB. |
+| NFR-9 | Done | **194 JVM tests across 32 suites**, **9 instrumentation tests**, and **10 black-box AVD tests across 3 suites**. |
+| NFR-10 | Done | Release 1.7.0 APK **~1.90 MB** with R8 minification and resource shrinking (`+107 KB` over 1.6.0 baseline **~1.79 MB**, down from ~7.80 MB); debug under 20 MB. |
 | NFR-11 | Done | Migration policy and exported schemas (`1.json`–`5.json`) in place; `1→2`, `2→3`, `3→4`, `4→5`, and chained `1→5` instrumentation tests pass. |
 
 ### 17.3 Maintainability requirements
@@ -622,13 +634,13 @@ When adding a feature or field:
 | MNT-7 | Done | Schema JSON (`1.json`–`5.json`) exported; migrations `1→2`, `2→3`, `3→4`, `4→5`, and `1→5` are covered by instrumentation tests. |
 | MNT-8..MNT-13 | Done | Additive policy, single-pass rebuildable catalog, versioned CSV v3, stable settings keys, UID stability, stable applicationId, signed release. |
 | MNT-14 | Done | Release keystore outside the repo; first real install should use the final release-signed APK. |
-| MNT-15 | Partial | versionCode 14 / versionName 1.6.0 / changelog present; git tags managed on release commits. |
+| MNT-15 | Partial | versionCode 15 / versionName 1.7.0 / changelog present; git tags managed on release commits. |
 | MNT-16 | Done | Version catalog and wrapper committed. |
-| MNT-17 | Done | Debug/release variants; R8-shrunk signed release builds (~1.79 MB); manual update check; verified in-app download/install plus browser fallback. |
-| MNT-18 | Done | One-command tests/lint/build; **0 lint errors (26 warnings)**; CI workflow `.github/workflows/ci.yml` runs `:app:testDebugUnitTest` and `:app:lintDebug` on push/PR to `main`. |
+| MNT-17 | Done | Debug/release variants; R8-shrunk signed release builds (~1.90 MB for 1.7.0, +107 KB over 1.6.0 baseline ~1.79 MB); manual update check; verified in-app download/install plus browser fallback. |
+| MNT-18 | Done | One-command tests/lint/build; **0 lint errors (28 warnings)**; CI workflow `.github/workflows/ci.yml` runs `:app:testDebugUnitTest` and `:app:lintDebug` on push/PR to `main`. |
 | MNT-19 | Done | No feature flags or remote config; additive seams. |
 | MNT-20 | Done | README, architecture, ADRs, release guide, AGENTS.md, knowledge graph. |
-| MNT-21 | Done | **152 JVM tests (27 suites)** + **9 instrumentation tests** + **10 AVD black-box tests (3 suites)**. |
+| MNT-21 | Done | **194 JVM tests (32 suites)** + **9 instrumentation tests** + **10 AVD black-box tests (3 suites)**. |
 | MNT-22 | Partial | Patterns followed; physical-device accessibility QA pending. |
 
 ### 17.4 Acceptance scenarios
@@ -671,11 +683,16 @@ When adding a feature or field:
 | Test suite | Tests |
 | --- | --- |
 | AddEntryUiTest | 3 |
+| BillMediaPreprocessorTest | 9 |
+| BillScanNormalizerTest | 7 |
+| BillScanUiTest | 5 |
 | BudgetUiTest | 4 |
-| CalendarUiTest | 4 |
+| CalendarUiTest | 5 |
 | CategoryFilterUiTest | 3 |
 | CsvBackupTest | 13 |
-| OfflineExpenseRepositoryTest | 27 |
+| GeminiBillScannerTest | 6 |
+| GeminiKeyStoreTest | 9 |
+| OfflineExpenseRepositoryTest | 30 |
 | ShoppingListRepositoryTest | 3 |
 | ApkDownloaderTest | 8 |
 | GitHubReleaseParserTest | 7 |
@@ -692,21 +709,21 @@ When adding a feature or field:
 | GroceryWidgetProviderTest | 2 |
 | ItemSearchUiTest | 4 |
 | LargeFontLayoutTest | 3 |
-| MainActivityTest | 1 |
+| MainActivityTest | 3 |
 | PriceHistorySheetTest | 4 |
 | ShoppingListScreenTest | 3 |
 | ShoppingListUiTest | 1 |
 | UnitPriceUiTest | 1 |
-| **Total (27 suites)** | **152** |
+| **Total (32 suites)** | **194** |
 
 Instrumented (`app/src/androidTest`, **9** tests): `GroceryDatabaseMigrationTest` (5) covers `1→2`, `2→3`, `3→4`, `4→5`, and chained `1→5`; `ApkVerifierTest` (4) covers package, version, signature acceptance, and non-APK rejection against the installed APK.
 
 Black-box AVD automation (`grocery_ledger_avd_aehd_automation`, **10** tests across 3 suites): `AppSmokeTest` (2), `AddEntrySheetTest` (4), `FeatureFlowsTest` (4).
 
-Build verification: `testDebugUnitTest` passes (152/152), `lintDebug` reports **0 errors (26 warnings)**, `.github/workflows/ci.yml` runs unit tests and lint on push/PR to `main`, and the R8-shrunk release APK (`~1.79 MB`) builds cleanly.
+Build verification: `testDebugUnitTest` passes (194/194), `lintDebug` reports **0 errors (28 warnings)**, `.github/workflows/ci.yml` runs unit tests and lint on push/PR to `main`, and the R8-shrunk release APK (`~1.90 MB`, `+107 KB` over 1.6.0 baseline `~1.79 MB`) builds cleanly.
 
 ### 17.6 Remaining work
 
 1. Manual device QA: visual layout, TalkBack, 200% font, performance, install-over-update, and the in-app permission/installer dialogs.
-2. ~~Publish the first GitHub release with the signed APK~~ - done: `v1.6.0` is the latest published release. Next: verify the 1.4.0 → 1.5.2 upgrade with **Download and install**.
+2. ~~Publish the first GitHub release with the signed APK~~ - done: `v1.7.0` is the latest published release. Next: verify the 1.4.0 → 1.5.2 upgrade with **Download and install**.
 3. Optional: automatic update checks, spend-intensity shading.

@@ -3,7 +3,7 @@
 A small, offline-first Android app for tracking grocery spending in INR. The home screen is a calendar; each day holds item entries, and the selected day shows day, week, and month totals. Item names autocomplete from previous purchases, including the last price paid.
 
 - **Package:** `dev.groceryledger`
-- **Version:** 1.6.0 (versionCode 14)
+- **Version:** 1.7.0 (versionCode 15)
 - **Platform:** Android 8.0+ (minSdk 26), compile/target SDK 36
 - **UI:** Kotlin + Jetpack Compose + Material 3
 - **Storage:** Room (schema v5) + DataStore, entirely on-device
@@ -13,7 +13,7 @@ A small, offline-first Android app for tracking grocery spending in INR. The hom
 
 ## Status
 
-The v1 feature set, categories with Settings management, category filtering, clickable monthly category totals with percentage share, recent-item chips, per-item price history (with Total / per-unit mode and axis labels), global item search, an optional monthly budget, optional quantity/unit pricing, an editable shopping list with autocomplete, and a home-screen widget are implemented. 152 JVM tests across 27 suites, 9 instrumentation tests, and 10 black-box emulator tests across 3 suites pass, lint reports 0 errors (26 warnings), CI runs tests and lint on push/PR to `main`, and a signed 1.6.0 release APK builds (R8-shrunk to ~1.79 MB). Manual QA on a physical phone is still recommended before daily use.
+The v1 feature set, categories with Settings management, category filtering, clickable monthly category totals with percentage share, recent-item chips, per-item price history (with Total / per-unit mode and axis labels), global item search, an optional monthly budget, optional quantity/unit pricing, an editable shopping list with autocomplete, a home-screen widget, and an opt-in **Bill & Blinkit Order Scanner** are implemented in 1.7.0 (see [CHANGELOG.md](CHANGELOG.md)). 194 JVM tests across 32 suites, 9 instrumentation tests, and 10 black-box emulator tests across 3 suites pass, lint reports 0 errors (28 warnings), CI runs tests and lint on push/PR to `main`, and the signed R8-shrunk release APK builds (~1.90 MB, +107 KB over 1.6.0's ~1.79 MB). Manual QA on a physical phone is still recommended before daily use.
 
 ## Features
 
@@ -39,7 +39,8 @@ The v1 feature set, categories with Settings management, category filtering, cli
 - Collapsible **By category** monthly totals under the Day/Week/Month summary, including Uncategorized, with percentage share and tap-to-filter rows.
 - Manual "Check for updates" against GitHub Releases, with version comparison, HTTPS/trusted GitHub host validation, and stale cache cleanup on startup.
 - In-app **Download and install** (checksum + signing-key verified, Android's installer confirms) or **Open release page** as the browser fallback.
-- No accounts, ads, or analytics. Network is used only when you check for updates or download one.
+- **Bill & Blinkit order scanner *(opt-in)*.** Share PDFs or screenshots from Blinkit, Zepto, Instamart, DMart, or any gallery app via the Android **Share Sheet**, or tap the **Scan bill** FAB to take a photo batch or pick multiple images/PDFs. Uses your own Gemini API key (`store: false`, `gemini-helium` or `gemini-3.5-flash-lite`) to extract items, Indian/ISO dates, and quantities while ignoring delivery/handling/surge/tip fees; Review flags possible duplicates and total mismatches before saving atomically. Temp photos are deleted immediately after processing and swept on startup; the key is encrypted via Android Keystore (`gemini_key.enc`) and excluded from backups.
+- No accounts, ads, or analytics. Network is used only when you check for/download an update, test your Gemini key, or scan a bill you choose to send.
 
 ## Project layout
 
@@ -49,8 +50,9 @@ app/src/main/java/dev/groceryledger/
 │   ├── local/        Room v5 entities, DAOs, database, repositories
 │   ├── csv/          CSV writer/parser, import models
 │   ├── backup/       File picker export/import manager (25 MB cap, "wt" overwrite)
+│   ├── scan/         GeminiBillScanner, GeminiBillJson, GeminiKeyStore, BillMediaPreprocessor
 │   ├── update/       GitHub release check, APK download/verify/install, version comparison
-│   └── settings/     DataStore preferences
+│   └── settings/     DataStore preferences (incl. scan_model)
 ├── domain/
 │   ├── budget/       Monthly budget progress maths
 │   ├── date/         Day/week/month ranges and date labels
@@ -58,6 +60,7 @@ app/src/main/java/dev/groceryledger/
 │   ├── model/        Expense, totals, suggestions, categories, units, shopping item, settings
 │   ├── money/        INR parsing/formatting (incl. ₹1L/₹1Cr compact) and paise arithmetic
 │   ├── repository/   Expense and shopping-list repository interfaces
+│   ├── scan/         Bill scan models, BillScanner interface, BillScanNormalizer
 │   ├── shopping/     Transactional shopping-list-to-entry converter
 │   ├── suggestion/   Pure suggestion ranking
 │   └── time/         Injectable date provider
@@ -65,12 +68,13 @@ app/src/main/java/dev/groceryledger/
 │   ├── calendar/     Calendar grid (month swipe), summary card, category breakdown, day sheet
 │   ├── entry/        Add/edit entry sheet and date picker
 │   ├── history/      Price history sheet (Total / per-unit mode, axis labels)
+│   ├── scan/         BillScanScreen, BillReviewComponents
 │   ├── search/       Global item search screen
 │   ├── settings/     Settings screen, SettingsDialogs, UpdateDialogs
 │   ├── shopping/     Editable shopping list screen with autocomplete
 │   ├── theme/        Material 3 theme
 │   ├── GroceryLedgerApp.kt / MainViewModel.kt
-│   └── UpdateCoordinator.kt / BackupCoordinator.kt / UiText.kt / UiModels.kt
+│   └── UpdateCoordinator.kt / BackupCoordinator.kt / ScanCoordinator.kt / UiText.kt / UiModels.kt
 ├── widget/           Home-screen widget provider
 ├── AppContainer.kt
 ├── GroceryLedgerApplication.kt
@@ -102,8 +106,8 @@ $env:JAVA_HOME = "C:\Users\Administrator\toolchains\jdk-21.0.12.1+1"
 Outputs:
 
 - Debug: `app/build/outputs/apk/debug/app-debug.apk` (package suffix `.debug`, so it can coexist with release builds).
-- Release: `app/build/outputs/apk/release/app-release.apk` (package `dev.groceryledger`; R8 minification and resource shrinking enabled, ~1.79 MB).
-- A convenient signed copy of the 1.6.0 release (R8-shrunk, ~1.79 MB) is also placed at `dist/GroceryLedger-1.6.0-release.apk`, with its checksum in `dist/README.txt` and `dist/GroceryLedger-1.6.0-release.apk.sha256`.
+- Release: `app/build/outputs/apk/release/app-release.apk` (package `dev.groceryledger`; R8 minification and resource shrinking enabled, ~1.90 MB, +107 KB over 1.6.0's ~1.79 MB).
+- A convenient signed copy of the published 1.7.0 release (R8-shrunk, ~1.90 MB) is also placed at `dist/GroceryLedger-1.7.0-release.apk`, with its checksum in `dist/README.txt` and `dist/GroceryLedger-1.7.0-release.apk.sha256`.
 
 Install on a connected phone with USB debugging:
 
@@ -121,7 +125,7 @@ Grocery Ledger is distributed as a signed APK on GitHub, not through Google Play
 - the signing certificate is new and has little install history;
 - the app requests `REQUEST_INSTALL_PACKAGES` so it can install its own updates. Self-updating apps are treated as higher risk by Play Protect, even when every update is verified.
 
-The app has no analytics, ads, accounts, or app server. Spending data stays on-device, and network use is limited to the GitHub update check/download that you start. In-app installation is optional; **Open release page** remains available if you prefer not to grant install permission.
+The app has no analytics, ads, accounts, or app server. Spending data stays on-device, and network use is limited to the GitHub update check/download you start or an opt-in bill scan / manual API-key test using your own Gemini key. In-app installation is optional; **Open release page** remains available if you prefer not to grant install permission.
 
 ### Verify the APK before installing
 
@@ -130,19 +134,19 @@ Download only from this repository’s **Releases** page, never from a mirror, f
 PowerShell:
 
 ```powershell
-Get-FileHash .\GroceryLedger-1.6.0-release.apk -Algorithm SHA256
+Get-FileHash .\GroceryLedger-1.7.0-release.apk -Algorithm SHA256
 ```
 
 Linux/macOS:
 
 ```bash
-sha256sum -c GroceryLedger-1.6.0-release.apk.sha256
+sha256sum -c GroceryLedger-1.7.0-release.apk.sha256
 ```
 
 Verify the signing certificate (the path to `apksigner` depends on your Android SDK):
 
 ```powershell
-apksigner verify --print-certs .\GroceryLedger-1.6.0-release.apk
+apksigner verify --print-certs .\GroceryLedger-1.7.0-release.apk
 ```
 
 The signing certificate SHA-256 is stable across releases:
@@ -153,7 +157,7 @@ The signing certificate SHA-256 is stable across releases:
 
 Use the `.sha256` file attached to the release you downloaded; it is the authoritative checksum for that APK. Rebuilding the same version can change the APK hash, so do not compare against a hash copied from the README or release notes of another build.
 
-The package must be `dev.groceryledger` with versionCode `14` and versionName `1.6.0`. If the hash or certificate does not match, stop and re-download from the Releases page.
+The package must be `dev.groceryledger` with versionCode `15` and versionName `1.7.0`. If the hash or certificate does not match, stop and re-download from the Releases page.
 
 ### If Play Protect warns or blocks the install
 
@@ -187,13 +191,13 @@ Debug APKs use `dev.groceryledger.debug` and a debug key; they are for developme
 The app can check for updates from **Settings → Check for updates**.
 
 - Source: the public repository's GitHub Releases (`releases/latest`), not raw Git tags.
-- A release tag must look like `v1.6.0`; the app compares it numerically with its installed version.
+- A release tag must look like `v1.7.0`; the app compares it numerically with its installed version.
 - The dialog shows the latest version and release notes, with two choices:
   - **Download and install** downloads the APK asset into the app cache, verifies its size and GitHub's SHA-256 digest (when present), then verifies the package name, a higher `versionCode`, and that it is signed with the same key as the installed app. Android's package installer then shows its own confirmation. The first time, Android asks you to allow installs from Grocery Ledger.
   - **Open release page** is the previous browser flow: open the GitHub release and install the signed APK yourself. It remains available when a release has no APK asset or the in-app path fails.
 - The app never installs silently and never updates itself in the background.
 - Checks are manual only. No background polling and no analytics.
-- The latest published release is `v1.6.0`. Older builds must be updated manually once; from 1.4.0 or later, **Download and install** works end to end.
+- The latest published release is `v1.7.0`. Older builds must be updated manually once; from 1.4.0 or later, **Download and install** works end to end.
 - Publish the APK as a GitHub release asset; GitHub supplies the SHA-256 digest used for verification. See [docs/RELEASING.md](docs/RELEASING.md).
 
 The app requests `INTERNET` for the update check/download and `REQUEST_INSTALL_PACKAGES` solely so the in-app path can hand a verified APK to Android's installer.
@@ -201,8 +205,9 @@ The app requests `INTERNET` for the update check/download and `REQUEST_INSTALL_P
 ## Data, backup, and privacy
 
 - Data is stored in a local Room database and DataStore preferences.
-- The app works offline for all core features. Outbound requests happen only for the manual GitHub update check and the update download you explicitly start; they send no spending data.
-- Android Auto Backup is enabled; if system backup is enabled, Android may copy app data to the user's Google account. This is disclosed in Settings → About.
+- The app works offline for all core features. Outbound requests happen only for: (a) the manual GitHub update check and update download you explicitly start (sending no spending data), or (b) the opt-in **Bill scanning (AI)** feature when you explicitly scan a bill/PDF (`POST generativelanguage.googleapis.com/v1/interactions` with `store: false`) or tap **Test key** (`GET /v1/models/gemini-helium`), using your own Gemini API key.
+- Android Auto Backup is enabled; if system backup is enabled, Android may copy app data to the user's Google account. This is disclosed in Settings → About. `backup_rules.xml` and `data_extraction_rules.xml` allowlist only `database` and `file/datastore/`; the encrypted Gemini key (`gemini_key.enc`) lives outside `datastore/` and is excluded from both cloud backups and device transfers.
+- Temporary bill photos/captures live only in `cache/scan_tmp/`, are deleted immediately after extraction or cancellation, and are swept again on app startup.
 - CSV export is the explicit backup (truncated safely with `"wt"` mode on overwrite). Import reads with a bounded 25 MB streaming byte cap before UTF-8 decode, merges by `entry_uid`, skips duplicates, and never deletes or overwrites existing entries.
 - "Delete all data" clears entries and suggestion history (plus any active category filter and price history state) after confirmation and offers to export first; preferences, categories, and the shopping list are kept.
 - Data is never auto-expired.
@@ -231,7 +236,7 @@ Instrumented tests (Room migration + APK verifier) need a connected device or em
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
-Coverage includes **152 JVM tests across 27 suites**, **9 instrumentation tests**, and **10 black-box emulator tests across 3 suites**:
+Coverage includes **194 JVM tests across 32 suites**, **9 instrumentation tests**, and **10 black-box emulator tests across 3 suites**:
 
 - INR parsing, Indian digit grouping, negative formatting, compact cell formatting (`₹1L` / `₹1Cr` rollover).
 - Week/month boundaries, including month/year-crossing weeks.
@@ -243,7 +248,8 @@ Coverage includes **152 JVM tests across 27 suites**, **9 instrumentation tests*
 - Category rename/delete, entry reassignment, and duplicate/reserved name rejection.
 - Monthly category totals aggregation, percentage share, and filter toggling.
 - Update-version comparison, release-note formatting, GitHub release JSON parsing (HTTPS/host validation, digest/size), APK download checksum/size/cleanup handling, and widget layout.
-- Robolectric/Compose tests for activity launch, calendar & month swipe, item search, settings/budget dialog, add/edit sheet & refocus, price history Total/per-unit toggle & axis labels, editable shopping list & autocomplete, and large-font layouts.
+- Bill scanner (`BillScanNormalizerTest`, `GeminiBillScannerTest`, `GeminiKeyStoreTest`, `BillMediaPreprocessorTest`, `BillScanUiTest`): strict ISO/Indian date parsing, future clamping, fee-line stripping, duplicate detection, `store: false` request/response JSON with local HTTP server, AES-GCM keystore persistence/zeroing/corrupt-file cleanup, PDF `%PDF-` / size caps and temp-file containment, and full source-picker/batch/review/edit/discard/error UI flows.
+- Robolectric/Compose tests for activity launch (plus Settings AI scan section, model chip toggle, and API key dialog validation), calendar & month swipe (plus Scan bill FAB), item search, settings/budget dialog, add/edit sheet & refocus, price history Total/per-unit toggle & axis labels, editable shopping list & autocomplete, and large-font layouts.
 - Room migrations (instrumentation): `1→2`, `2→3`, `3→4`, `4→5`, and chained `1→5` preserve existing data, seed presets, add composite indices, and backfill catalog metadata.
 - APK verifier (instrumentation): accepts a correctly signed newer APK and rejects same-version, wrong-package, and non-APK files.
 - Black-box AVD automation (`grocery_ledger_avd_aehd_automation`): 10 UiAutomator tests across 3 suites (`AppSmokeTest`, `AddEntrySheetTest`, `FeatureFlowsTest`).

@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.groceryledger.domain.model.AppSettings
+import dev.groceryledger.domain.model.GeminiScanModel
 import dev.groceryledger.domain.model.ThemeMode
 import dev.groceryledger.domain.model.WeekStart
 import dev.groceryledger.domain.repository.SettingsRepository
@@ -38,6 +39,7 @@ class DataStoreSettingsRepository(
                     ?: ThemeMode.SYSTEM,
                 monthlyBudgetPaise = preferences[Keys.MONTHLY_BUDGET]
                     ?.takeIf { it > 0L },
+                scanModel = GeminiScanModel.fromId(preferences[Keys.SCAN_MODEL]),
             )
         }
         .distinctUntilChanged()
@@ -64,9 +66,16 @@ class DataStoreSettingsRepository(
         }
     }
 
+    override suspend fun setScanModel(model: GeminiScanModel) {
+        context.settingsDataStore.edit { preferences ->
+            preferences[Keys.SCAN_MODEL] = model.modelId
+        }
+    }
+
     private object Keys {
         val WEEK_START = stringPreferencesKey("week_start")
         val THEME = stringPreferencesKey("theme")
         val MONTHLY_BUDGET = longPreferencesKey("monthly_budget_paise")
+        val SCAN_MODEL = stringPreferencesKey("scan_model")
     }
 }

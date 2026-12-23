@@ -1,5 +1,6 @@
 package dev.groceryledger.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,7 @@ import dev.groceryledger.R
 import dev.groceryledger.ui.calendar.CalendarScreen
 import dev.groceryledger.ui.entry.EntrySheet
 import dev.groceryledger.ui.history.PriceHistorySheet
+import dev.groceryledger.ui.scan.BillScanScreen
 import dev.groceryledger.ui.search.ItemSearchScreen
 import dev.groceryledger.ui.settings.SettingsScreen
 import dev.groceryledger.ui.shopping.ShoppingListScreen
@@ -41,6 +43,8 @@ fun GroceryLedgerApp(
     container: AppContainer,
     quickAddRequest: Boolean = false,
     onQuickAddHandled: () -> Unit = {},
+    sharedBillUris: List<Uri> = emptyList(),
+    onSharedBillsHandled: () -> Unit = {},
 ) {
     val viewModel: MainViewModel = viewModel(
         factory = remember(container) { MainViewModelFactory(container) },
@@ -53,6 +57,8 @@ fun GroceryLedgerApp(
             settings = settings,
             quickAddRequest = quickAddRequest,
             onQuickAddHandled = onQuickAddHandled,
+            sharedBillUris = sharedBillUris,
+            onSharedBillsHandled = onSharedBillsHandled,
         )
     }
 }
@@ -64,6 +70,8 @@ private fun AppContent(
     settings: dev.groceryledger.domain.model.AppSettings,
     quickAddRequest: Boolean,
     onQuickAddHandled: () -> Unit,
+    sharedBillUris: List<Uri>,
+    onSharedBillsHandled: () -> Unit,
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -80,6 +88,9 @@ private fun AppContent(
     val importFailure by viewModel.importFailure.collectAsStateWithLifecycle()
     val isImportBusy by viewModel.isImportBusy.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val scanState by viewModel.scanState.collectAsStateWithLifecycle()
+    val maskedGeminiKey by viewModel.maskedGeminiKey.collectAsStateWithLifecycle()
+    val geminiKeyTestState by viewModel.geminiKeyTestState.collectAsStateWithLifecycle()
     val priceHistory by viewModel.priceHistory.collectAsStateWithLifecycle()
     val shoppingItems by viewModel.shoppingItems.collectAsStateWithLifecycle()
     val shoppingSuggestions by viewModel.shoppingSuggestions.collectAsStateWithLifecycle()
@@ -112,9 +123,20 @@ private fun AppContent(
             viewModel.updateSearchQuery("")
             viewModel.updateShoppingQuery("")
             screenKey = AppScreen.Calendar.key
+            viewModel.dismissBillScan()
             viewModel.closePriceHistory()
             viewModel.openAdd()
             onQuickAddHandled()
+        }
+    }
+
+    LaunchedEffect(sharedBillUris) {
+        if (sharedBillUris.isNotEmpty()) {
+            viewModel.updateSearchQuery("")
+            viewModel.updateShoppingQuery("")
+            screenKey = AppScreen.Calendar.key
+            viewModel.handleSharedBills(sharedBillUris)
+            onSharedBillsHandled()
         }
     }
 
@@ -146,7 +168,11 @@ private fun AppContent(
         }
     }
 
-    BackHandler(enabled = currentScreen != AppScreen.Calendar && priceHistory == null) {
+    BackHandler(
+        enabled = currentScreen != AppScreen.Calendar &&
+            priceHistory == null &&
+            scanState is ScanUiState.Idle,
+    ) {
         navigateBackToCalendar()
     }
 
@@ -194,6 +220,12 @@ private fun AppContent(
                     onInstallUpdate = viewModel::installDownloadedUpdate,
                     onCancelUpdateDownload = viewModel::cancelUpdateDownload,
                     onDismissUpdate = viewModel::dismissUpdateState,
+                    maskedGeminiKey = maskedGeminiKey,
+                    geminiKeyTestState = geminiKeyTestState,
+                    onSaveGeminiKey = viewModel::saveGeminiApiKey,
+                    onClearGeminiKey = viewModel::clearGeminiApiKey,
+                    onTestGeminiKey = viewModel::testGeminiApiKey,
+                    onScanModelChange = viewModel::setScanModel,
                 )
 
                 AppScreen.ShoppingList -> ShoppingListScreen(
@@ -230,6 +262,7 @@ private fun AppContent(
                     onOpenSettings = { screenKey = AppScreen.Settings.key },
                     onOpenShoppingList = { screenKey = AppScreen.ShoppingList.key },
                     onOpenSearch = { screenKey = AppScreen.Search.key },
+                    onOpenBillScan = viewModel::openBillScan,
                     onCloseDaySheet = viewModel::closeDaySheet,
                     onAddFromDay = { viewModel.openAdd(returnToDaySheet = true) },
                     onEditEntry = { entry ->
@@ -269,6 +302,29 @@ private fun AppContent(
                     },
                 )
             }
+        }
+
+        if (scanState !is ScanUiState.Idle) {
+            BillScanScreen(
+                state = scanState,
+                categories = categories,
+                today = calendarState.today,
+                onPrepareCameraCapture = viewModel::prepareCameraCapture,
+                onCameraPhotoCaptured = viewModel::onCameraPhotoCaptured,
+                onScanCapturedPhotos = viewModel::scanCapturedPhotos,
+                onScanUris = viewModel::scanUris,
+                onOpenSettings = {
+                    viewModel.dismissBillScan()
+                    screenKey = AppScreen.Settings.key
+                },
+                onToggleItem = viewModel::toggleScannedItem,
+                onUpdateItem = viewModel::updateScannedItem,
+                onAddItem = viewModel::addScannedItem,
+                onRemoveItem = viewModel::removeScannedItem,
+                onUpdateBillDate = viewModel::updateScannedBillDate,
+                onSave = viewModel::saveReviewedBills,
+                onDismiss = viewModel::dismissBillScan,
+            )
         }
     }
 }

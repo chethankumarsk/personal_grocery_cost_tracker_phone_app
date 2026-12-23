@@ -7,12 +7,22 @@ import dev.groceryledger.domain.model.Categories
 import dev.groceryledger.domain.model.CategoryTotal
 import dev.groceryledger.domain.model.DailyTotal
 import dev.groceryledger.domain.model.Expense
+import dev.groceryledger.domain.model.GeminiScanModel
 import dev.groceryledger.domain.model.ItemSuggestion
 import dev.groceryledger.domain.model.RecentItem
 import dev.groceryledger.domain.model.ThemeMode
 import dev.groceryledger.domain.model.WeekStart
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
+
+data class NewExpense(
+    val name: String,
+    val amountPaise: Long,
+    val date: LocalDate,
+    val category: String = Categories.UNCATEGORIZED,
+    val quantityMilli: Long? = null,
+    val unit: String? = null,
+)
 
 interface ExpenseRepository {
     fun observeDailyTotals(range: DateRange, category: String? = null): Flow<List<DailyTotal>>
@@ -36,6 +46,9 @@ interface ExpenseRepository {
     /** Category names for the picker, sorted. [Categories.UNCATEGORIZED] is virtual. */
     fun observeCategories(): Flow<List<String>>
 
+    /** All entries recorded on [date], oldest first. */
+    suspend fun entriesForDate(date: LocalDate): List<Expense>
+
     suspend fun add(
         name: String,
         amountPaise: Long,
@@ -44,6 +57,13 @@ interface ExpenseRepository {
         quantityMilli: Long? = null,
         unit: String? = null,
     ): Expense
+
+    /**
+     * Validates and inserts [expenses] atomically in a single transaction,
+     * refreshing the catalog once per distinct normalized item name.
+     * Returns the number of inserted entries.
+     */
+    suspend fun addBatch(expenses: List<NewExpense>): Int
 
     suspend fun update(
         id: Long,
@@ -81,4 +101,6 @@ interface SettingsRepository {
 
     /** Null clears the budget. */
     suspend fun setMonthlyBudget(paise: Long?)
+
+    suspend fun setScanModel(model: GeminiScanModel)
 }
