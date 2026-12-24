@@ -1,7 +1,10 @@
 package dev.groceryledger.ui.scan
 
+import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,10 +31,12 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +71,7 @@ import dev.groceryledger.domain.money.Money
 import dev.groceryledger.domain.scan.BillScanFailure
 import dev.groceryledger.ui.ReviewedBillItem
 import dev.groceryledger.ui.ScanUiState
+import dev.groceryledger.ui.VoiceCaptureState
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -96,6 +102,9 @@ fun BillScanScreen(
     onQuickListTextChange: (String) -> Unit = {},
     onParseQuickListOffline: () -> Unit = {},
     onParseQuickListWithAi: () -> Unit = {},
+    onStartLiveVoice: () -> Unit = {},
+    onStopLiveVoice: () -> Unit = {},
+    onMicPermissionDenied: () -> Unit = {},
     onSetAllItemsSelected: (billId: Long, selected: Boolean) -> Unit = { _, _ -> },
     onSetCategoryForBill: (billId: Long, category: String) -> Unit = { _, _ -> },
     onTryAgain: () -> Unit = {},
@@ -120,6 +129,28 @@ fun BillScanScreen(
     ) { uris ->
         if (uris.isNotEmpty()) {
             onScanUris(uris)
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            onStartLiveVoice()
+        } else {
+            onMicPermissionDenied()
+        }
+    }
+
+    val requestLiveVoice: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            onStartLiveVoice()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -188,6 +219,8 @@ fun BillScanScreen(
             state = state,
             snackbarHostState = snackbarHostState,
             onTextChange = onQuickListTextChange,
+            onStartLiveVoice = requestLiveVoice,
+            onStopLiveVoice = onStopLiveVoice,
             onParseOffline = onParseQuickListOffline,
             onParseWithAi = onParseQuickListWithAi,
             onClose = onDismiss,
@@ -446,10 +479,15 @@ private fun QuickListContent(
     state: ScanUiState.QuickList,
     snackbarHostState: SnackbarHostState,
     onTextChange: (String) -> Unit,
+    onStartLiveVoice: () -> Unit,
+    onStopLiveVoice: () -> Unit,
     onParseOffline: () -> Unit,
     onParseWithAi: () -> Unit,
     onClose: () -> Unit,
 ) {
+    val isVoiceActive = state.voiceState != VoiceCaptureState.IDLE
+    val canEditOrParse = !state.isParsingAi && !isVoiceActive
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -478,15 +516,114 @@ private fun QuickListContent(
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (state.hasApiKey) {
+                when (state.voiceState) {
+                    VoiceCaptureState.IDLE -> FilledTonalButton(
+                        onClick = onStartLiveVoice,
+                        enabled = !state.isParsingAi,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("quick_list_voice_button"),
+                    ) {
+                        Text(stringResource(R.string.quick_list_voice_start))
+                    }
+
+                    VoiceCaptureState.CONNECTING -> OutlinedButton(
+                        onClick = onStopLiveVoice,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("quick_list_voice_button"),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.quick_list_voice_connecting))
+                    }
+
+                    VoiceCaptureState.LISTENING -> Button(
+                        onClick = onStopLiveVoice,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("quick_list_voice_button"),
+                    ) {
+                        Text(stringResource(R.string.quick_list_voice_stop))
+                    }
+
+                    VoiceCaptureState.FINALIZING -> OutlinedButton(
+                        onClick = {},
+                        enabled = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("quick_list_voice_button"),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.quick_list_voice_finalizing))
+                    }
+                }
+            }
+
+            if (state.interimTranscript.isNotBlank()) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quick_list_interim"),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.quick_list_voice_interim_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        Text(
+                            text = state.interimTranscript,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = state.text,
                 onValueChange = onTextChange,
-                enabled = !state.isParsingAi,
+                enabled = canEditOrParse,
                 minLines = 5,
                 isError = state.errorRes != null,
                 label = { Text(stringResource(R.string.quick_list_input_label)) },
                 placeholder = { Text(stringResource(R.string.quick_list_input_placeholder)) },
-                supportingText = { Text(stringResource(R.string.quick_list_voice_hint)) },
+                supportingText = {
+                    Text(
+                        stringResource(
+                            if (state.hasApiKey) {
+                                R.string.quick_list_voice_hint_live
+                            } else {
+                                R.string.quick_list_voice_hint_no_key
+                            },
+                        ),
+                    )
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("quick_list_input"),
@@ -512,7 +649,7 @@ private fun QuickListContent(
 
             Button(
                 onClick = onParseOffline,
-                enabled = state.text.isNotBlank() && !state.isParsingAi,
+                enabled = state.text.isNotBlank() && canEditOrParse,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -524,7 +661,7 @@ private fun QuickListContent(
             if (state.hasApiKey) {
                 OutlinedButton(
                     onClick = onParseWithAi,
-                    enabled = state.text.isNotBlank() && !state.isParsingAi,
+                    enabled = state.text.isNotBlank() && canEditOrParse,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)

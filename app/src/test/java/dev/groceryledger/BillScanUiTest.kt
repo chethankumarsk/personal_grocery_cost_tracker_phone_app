@@ -1,13 +1,18 @@
 package dev.groceryledger
 
+import android.Manifest
+import android.app.Application
 import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +20,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import dev.groceryledger.data.scan.GeminiKeyStore
+import dev.groceryledger.data.scan.KeyCipher
 import dev.groceryledger.domain.date.DateRange
 import dev.groceryledger.domain.history.PriceHistory
 import dev.groceryledger.domain.model.AppSettings
@@ -32,6 +39,11 @@ import dev.groceryledger.domain.repository.NewExpense
 import dev.groceryledger.domain.repository.SettingsRepository
 import dev.groceryledger.domain.scan.BillDateStatus
 import dev.groceryledger.domain.scan.BillScanFailure
+import dev.groceryledger.domain.scan.LiveTranscriber
+import dev.groceryledger.domain.scan.LiveTranscriptionConfig
+import dev.groceryledger.domain.scan.LiveTranscriptionEvent
+import dev.groceryledger.domain.scan.LiveTranscriptionSession
+import dev.groceryledger.domain.scan.VoiceAudioCapture
 import dev.groceryledger.domain.suggestion.ItemNames
 import dev.groceryledger.ui.ReviewedBill
 import dev.groceryledger.ui.ReviewedBillItem
@@ -39,11 +51,14 @@ import dev.groceryledger.ui.ScanCoordinator
 import dev.groceryledger.ui.ScanUiState
 import dev.groceryledger.ui.UiEvent
 import dev.groceryledger.ui.UpdateUiState
+import dev.groceryledger.ui.VoiceCaptureState
 import dev.groceryledger.ui.scan.BillScanScreen
 import dev.groceryledger.ui.settings.SettingsScreen
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,7 +71,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import java.io.File
 import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
@@ -86,6 +103,9 @@ class BillScanUiTest {
         onQuickListTextChange: (String) -> Unit = {},
         onParseQuickListOffline: () -> Unit = {},
         onParseQuickListWithAi: () -> Unit = {},
+        onStartLiveVoice: () -> Unit = {},
+        onStopLiveVoice: () -> Unit = {},
+        onMicPermissionDenied: () -> Unit = {},
         onSetAllItemsSelected: (Long, Boolean) -> Unit = { _, _ -> },
         onSetCategoryForBill: (Long, String) -> Unit = { _, _ -> },
         onTryAgain: () -> Unit = {},
@@ -112,6 +132,9 @@ class BillScanUiTest {
                     onQuickListTextChange = onQuickListTextChange,
                     onParseQuickListOffline = onParseQuickListOffline,
                     onParseQuickListWithAi = onParseQuickListWithAi,
+                    onStartLiveVoice = onStartLiveVoice,
+                    onStopLiveVoice = onStopLiveVoice,
+                    onMicPermissionDenied = onMicPermissionDenied,
                     onSetAllItemsSelected = onSetAllItemsSelected,
                     onSetCategoryForBill = onSetCategoryForBill,
                     onTryAgain = onTryAgain,
@@ -310,6 +333,7 @@ class BillScanUiTest {
             renderCoordinator(coordinator)
 
             rule.onNodeWithTag("quick_list_parse_ai").assertDoesNotExist()
+            rule.onNodeWithTag("quick_list_voice_button").assertDoesNotExist()
             rule.onNodeWithTag("quick_list_input")
                 .performTextInput("Milk 60, onions 1 kg 45, mystery line")
             rule.onNodeWithTag("quick_list_parse_offline").performClick()
@@ -351,9 +375,157 @@ class BillScanUiTest {
             onParseQuickListWithAi = { aiClicked = true },
         )
 
+        rule.onNodeWithTag("quick_list_voice_button").assertIsDisplayed()
         rule.onNodeWithTag("quick_list_error").assertIsDisplayed()
         rule.onNodeWithTag("quick_list_parse_ai").assertIsDisplayed().performClick()
         assertTrue(aiClicked)
+    }
+
+    @Test
+    fun quickListLiveVoiceReplacesSmartTranscriptSeedsSourceTextAndPreservesTextOnError() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+
+        val tempKeyFile = File(app.cacheDir, "test_live_voice_key.enc").apply { delete() }
+        val keyStore = GeminiKeyStore(tempKeyFile, PassThroughKeyCipher).apply {
+            assertTrue(saveKey("AIzaSyTestLiveVoiceKey12345"))
+        }
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val expenseRepo = FakeExpenseRepository(
+            categories = sampleCategories,
+            catalog = listOf(
+                ItemSuggestion(
+                    name = "Amul Milk",
+                    lastPricePaise = 6_000L,
+                    lastDate = today,
+                    usageCount = 5,
+                    lastUsedAt = 1_000L,
+                    category = "Dairy & Eggs",
+                ),
+            ),
+        )
+        val fakeTranscriber = FakeLiveTranscriber()
+        val fakeAudioCapture = FakeVoiceAudioCapture()
+        val coordinator = ScanCoordinator(
+            scope = scope,
+            expenseRepository = expenseRepo,
+            settingsRepository = FakeSettingsRepository(),
+            dateProvider = { today },
+            geminiKeyStore = keyStore,
+            billMediaPreprocessor = null,
+            billScanner = null,
+            onEvent = {},
+            liveTranscriber = fakeTranscriber,
+            voiceAudioCapture = fakeAudioCapture,
+        )
+
+        try {
+            coordinator.openQuickList()
+            renderCoordinator(coordinator)
+
+            rule.onNodeWithTag("quick_list_voice_button").assertIsDisplayed()
+            rule.onNodeWithText("Speak with Gemini Live").assertIsDisplayed()
+
+            // Start first live voice session
+            rule.onNodeWithTag("quick_list_voice_button").performClick()
+            rule.waitForIdle()
+
+            assertEquals(1, fakeTranscriber.configs.size)
+            assertEquals(listOf("Amul Milk"), fakeTranscriber.configs[0].customVocabulary)
+            assertNull(fakeTranscriber.configs[0].sourceText)
+            assertEquals(VoiceCaptureState.LISTENING, (coordinator.scanState.value as ScanUiState.QuickList).voiceState)
+            rule.onNodeWithText("Stop listening").assertIsDisplayed()
+            rule.onNodeWithTag("quick_list_input").assertIsNotEnabled()
+            rule.onNodeWithTag("quick_list_parse_offline").assertIsNotEnabled()
+            rule.onNodeWithTag("quick_list_parse_ai").assertIsNotEnabled()
+            assertTrue(fakeTranscriber.sessions[0].chunksSent.isNotEmpty())
+
+            // Interim text renders separately
+            fakeTranscriber.emit(0, LiveTranscriptionEvent.Interim("milk sixty"))
+            rule.waitForIdle()
+            rule.onNodeWithTag("quick_list_interim").assertIsDisplayed()
+            rule.onNodeWithText("Hearing…").assertIsDisplayed()
+            rule.onNodeWithText("milk sixty").assertIsDisplayed()
+
+            // Final SMART mode events REPLACE the buffer (never append)
+            fakeTranscriber.emit(0, LiveTranscriptionEvent.Final("Milk 60"))
+            rule.waitForIdle()
+            rule.onNodeWithTag("quick_list_interim").assertDoesNotExist()
+            assertEquals("Milk 60", (coordinator.scanState.value as ScanUiState.QuickList).text)
+
+            fakeTranscriber.emit(0, LiveTranscriptionEvent.Final("Milk 60, onions 1 kg 45"))
+            rule.waitForIdle()
+            assertEquals(
+                "Milk 60, onions 1 kg 45",
+                (coordinator.scanState.value as ScanUiState.QuickList).text,
+            )
+
+            // Stop listening -> FINALIZING until endAudioStream completes -> IDLE
+            rule.onNodeWithTag("quick_list_voice_button").performClick()
+            rule.waitForIdle()
+            assertEquals(VoiceCaptureState.FINALIZING, (coordinator.scanState.value as ScanUiState.QuickList).voiceState)
+            rule.onNodeWithText("Finishing transcription…").assertIsDisplayed()
+            rule.onNodeWithTag("quick_list_voice_button").assertIsNotEnabled()
+
+            fakeTranscriber.sessions[0].endStreamGate.complete(Unit)
+            rule.waitForIdle()
+
+            val afterFirst = coordinator.scanState.value as ScanUiState.QuickList
+            assertEquals(VoiceCaptureState.IDLE, afterFirst.voiceState)
+            assertEquals("Milk 60, onions 1 kg 45", afterFirst.text)
+            rule.onNodeWithTag("quick_list_input").assertIsEnabled()
+            rule.onNodeWithTag("quick_list_input").assertTextContains("Milk 60, onions 1 kg 45")
+            rule.onNodeWithTag("quick_list_parse_offline").assertIsEnabled()
+
+            // Second live voice session seeds existing text as sourceText; failure preserves text
+            rule.onNodeWithTag("quick_list_voice_button").performClick()
+            rule.waitForIdle()
+            assertEquals(2, fakeTranscriber.configs.size)
+            assertEquals("Milk 60, onions 1 kg 45", fakeTranscriber.configs[1].sourceText)
+
+            fakeTranscriber.emit(1, LiveTranscriptionEvent.Failed(BillScanFailure.RATE_LIMITED, "HTTP 429"))
+            rule.waitForIdle()
+
+            val afterError = coordinator.scanState.value as ScanUiState.QuickList
+            assertEquals(VoiceCaptureState.IDLE, afterError.voiceState)
+            assertEquals("Milk 60, onions 1 kg 45", afterError.text)
+            rule.onNodeWithTag("quick_list_error").assertIsDisplayed()
+            rule.onNodeWithText("Gemini rate limit reached. Try again in a moment.").assertIsDisplayed()
+        } finally {
+            coordinator.clear()
+            scope.cancel()
+            tempKeyFile.delete()
+        }
+    }
+
+    @Test
+    fun quickListMicPermissionDeniedShowsInlineError() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val coordinator = ScanCoordinator(
+            scope = scope,
+            expenseRepository = FakeExpenseRepository(categories = sampleCategories),
+            settingsRepository = FakeSettingsRepository(),
+            dateProvider = { today },
+            geminiKeyStore = null,
+            billMediaPreprocessor = null,
+            billScanner = null,
+            onEvent = {},
+        )
+        try {
+            coordinator.openQuickList()
+            renderCoordinator(coordinator)
+
+            coordinator.onMicPermissionDenied()
+            rule.waitForIdle()
+
+            rule.onNodeWithTag("quick_list_error").assertIsDisplayed()
+            rule.onNodeWithText("Microphone permission is needed for Gemini Live voice dictation.")
+                .assertIsDisplayed()
+        } finally {
+            coordinator.clear()
+            scope.cancel()
+        }
     }
 
     @Test
@@ -597,11 +769,67 @@ class BillScanUiTest {
                     onQuickListTextChange = coordinator::updateQuickListText,
                     onParseQuickListOffline = coordinator::parseQuickListOffline,
                     onParseQuickListWithAi = coordinator::parseQuickListWithAi,
+                    onStartLiveVoice = coordinator::startLiveVoice,
+                    onStopLiveVoice = coordinator::stopLiveVoice,
+                    onMicPermissionDenied = coordinator::onMicPermissionDenied,
                     onSetAllItemsSelected = coordinator::setAllItemsSelected,
                     onSetCategoryForBill = coordinator::setCategoryForBill,
                     onTryAgain = coordinator::openSourcePicker,
                 )
             }
+        }
+    }
+
+    private object PassThroughKeyCipher : KeyCipher {
+        override fun encrypt(plaintext: ByteArray): ByteArray = plaintext.copyOf()
+        override fun decrypt(ciphertext: ByteArray): ByteArray = ciphertext.copyOf()
+    }
+
+    private class FakeLiveSession : LiveTranscriptionSession {
+        val chunksSent = mutableListOf<ByteArray>()
+        val endStreamGate = CompletableDeferred<Unit>()
+        var closed = false
+
+        override suspend fun sendAudioChunk(pcm16kMonoLe: ByteArray) {
+            chunksSent += pcm16kMonoLe
+        }
+
+        override suspend fun endAudioStream() {
+            endStreamGate.await()
+            closed = true
+        }
+
+        override fun close() {
+            closed = true
+        }
+    }
+
+    private class FakeLiveTranscriber : LiveTranscriber {
+        val configs = mutableListOf<LiveTranscriptionConfig>()
+        val sessions = mutableListOf<FakeLiveSession>()
+        private val listeners = mutableListOf<(LiveTranscriptionEvent) -> Unit>()
+
+        override suspend fun startSession(
+            config: LiveTranscriptionConfig,
+            onEvent: (LiveTranscriptionEvent) -> Unit,
+        ): LiveTranscriptionSession {
+            configs += config
+            listeners += onEvent
+            val session = FakeLiveSession()
+            sessions += session
+            onEvent(LiveTranscriptionEvent.Ready)
+            return session
+        }
+
+        fun emit(sessionIndex: Int, event: LiveTranscriptionEvent) {
+            listeners[sessionIndex](event)
+        }
+    }
+
+    private class FakeVoiceAudioCapture : VoiceAudioCapture {
+        override suspend fun streamPcm16k(onChunk: suspend (ByteArray) -> Unit) {
+            onChunk(ByteArray(3_200) { 1 })
+            awaitCancellation()
         }
     }
 

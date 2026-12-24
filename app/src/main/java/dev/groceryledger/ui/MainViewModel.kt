@@ -38,6 +38,8 @@ import dev.groceryledger.domain.repository.ItemAliasRepository
 import dev.groceryledger.domain.repository.SettingsRepository
 import dev.groceryledger.domain.repository.ShoppingListRepository
 import dev.groceryledger.domain.scan.BillScanner
+import dev.groceryledger.domain.scan.LiveTranscriber
+import dev.groceryledger.domain.scan.VoiceAudioCapture
 import dev.groceryledger.domain.shopping.ShoppingListConverter
 import dev.groceryledger.domain.time.DateProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -77,6 +79,8 @@ class MainViewModel(
     billMediaPreprocessor: BillMediaPreprocessor? = null,
     billScanner: BillScanner? = null,
     private val itemAliasRepository: ItemAliasRepository? = null,
+    liveTranscriber: LiveTranscriber? = null,
+    voiceAudioCapture: VoiceAudioCapture? = null,
 ) : ViewModel() {
 
     private val initialToday = dateProvider.today()
@@ -123,6 +127,8 @@ class MainViewModel(
         onEvent = { _events.emit(it) },
         itemAliasRepository = itemAliasRepository,
         selectedDateProvider = { _selectedDate.value },
+        liveTranscriber = liveTranscriber,
+        voiceAudioCapture = voiceAudioCapture,
     )
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
@@ -791,6 +797,12 @@ class MainViewModel(
 
     fun parseQuickListWithAi() = scanCoordinator.parseQuickListWithAi()
 
+    fun startLiveVoice() = scanCoordinator.startLiveVoice()
+
+    fun stopLiveVoice() = scanCoordinator.stopLiveVoice()
+
+    fun onMicPermissionDenied() = scanCoordinator.onMicPermissionDenied()
+
     fun prepareCameraCapture(): Uri? = scanCoordinator.prepareCameraCapture()
 
     fun onCameraPhotoCaptured(success: Boolean) = scanCoordinator.onCameraPhotoCaptured(success)
@@ -1091,6 +1103,8 @@ class MainViewModelFactory(
             billMediaPreprocessor = container.billMediaPreprocessor,
             billScanner = container.billScanner,
             itemAliasRepository = container.itemAliasRepository,
+            liveTranscriber = container.liveTranscriber,
+            voiceAudioCapture = container.voiceAudioCapture,
         ) as T
     }
 }

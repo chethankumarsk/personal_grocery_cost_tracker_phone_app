@@ -20,8 +20,13 @@ import dev.groceryledger.domain.scan.BillScanResult
 import dev.groceryledger.domain.scan.BillScanner
 import dev.groceryledger.domain.scan.ExtractedBill
 import dev.groceryledger.domain.scan.ExtractedBillItem
+import dev.groceryledger.domain.scan.LiveTranscriber
+import dev.groceryledger.domain.scan.LiveTranscriptionConfig
+import dev.groceryledger.domain.scan.LiveTranscriptionEvent
+import dev.groceryledger.domain.scan.LiveTranscriptionSession
 import dev.groceryledger.domain.scan.QuickListParser
 import dev.groceryledger.domain.scan.RawBillExtraction
+import dev.groceryledger.domain.scan.VoiceAudioCapture
 import dev.groceryledger.domain.suggestion.ItemNames
 import dev.groceryledger.domain.time.DateProvider
 import kotlinx.coroutines.CancellationException
@@ -40,8 +45,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicLong
 
 class ScanCoordinator(
     private val scope: CoroutineScope,
@@ -54,6 +62,8 @@ class ScanCoordinator(
     private val onEvent: suspend (UiEvent) -> Unit,
     private val itemAliasRepository: ItemAliasRepository? = null,
     private val selectedDateProvider: () -> LocalDate = { dateProvider.today() },
+    private val liveTranscriber: LiveTranscriber? = null,
+    private val voiceAudioCapture: VoiceAudioCapture? = null,
 ) {
     private val _scanState = MutableStateFlow<ScanUiState>(ScanUiState.Idle)
     val scanState: StateFlow<ScanUiState> = _scanState.asStateFlow()
@@ -74,11 +84,17 @@ class ScanCoordinator(
     private var inFlightCaptureFile: File? = null
     private var scanJob: Job? = null
     private var keyTestJob: Job? = null
+    private var voiceJob: Job? = null
+    private var voiceStopJob: Job? = null
+    @Volatile
+    private var activeVoiceSession: LiveTranscriptionSession? = null
+    private val activeVoiceToken = AtomicLong(0L)
     private var nextBillId = 1L
     private var nextItemId = 1L
 
     fun openSourcePicker() {
         if (scanJob?.isActive == true) return
+        abortLiveVoice()
         val existingCount = synchronized(tempLock) {
             deleteInFlightCaptureLocked()
             pendingTempFiles.size
@@ -92,20 +108,304 @@ class ScanCoordinator(
 
     fun openQuickList() {
         if (scanJob?.isActive == true) return
+        abortLiveVoice()
         sweepTempFiles()
         _scanState.value = ScanUiState.QuickList(hasApiKey = hasApiKey())
     }
 
     fun updateQuickListText(text: String) {
         _scanState.update { state ->
-            if (state !is ScanUiState.QuickList || state.isParsingAi) return@update state
+            if (state !is ScanUiState.QuickList ||
+                state.isParsingAi ||
+                state.voiceState != VoiceCaptureState.IDLE
+            ) {
+                return@update state
+            }
             state.copy(text = text, errorRes = null, errorDetail = null)
+        }
+    }
+
+    fun startLiveVoice() {
+        val current = _scanState.value as? ScanUiState.QuickList ?: return
+        if (current.isParsingAi ||
+            current.voiceState != VoiceCaptureState.IDLE ||
+            scanJob?.isActive == true
+        ) {
+            return
+        }
+
+        val transcriber = liveTranscriber
+        val audioCapture = voiceAudioCapture
+        if (!hasApiKey() || transcriber == null || audioCapture == null) {
+            _scanState.value = current.copy(
+                errorRes = R.string.scan_error_missing_key,
+                errorDetail = null,
+            )
+            return
+        }
+
+        val token = activeVoiceToken.incrementAndGet()
+        voiceJob?.cancel()
+        voiceStopJob?.cancel()
+        voiceStopJob = null
+
+        _scanState.value = current.copy(
+            voiceState = VoiceCaptureState.CONNECTING,
+            interimTranscript = "",
+            errorRes = null,
+            errorDetail = null,
+        )
+
+        voiceJob = scope.launch {
+            var session: LiveTranscriptionSession? = null
+            var sendFailed = false
+            try {
+                val vocabulary = try {
+                    expenseRepository
+                        .observeCatalogItems(query = "", limit = MAX_CUSTOM_VOCABULARY_TERMS)
+                        .first()
+                        .map { it.name }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    emptyList()
+                }
+
+                val config = LiveTranscriptionConfig(
+                    customVocabulary = vocabulary,
+                    sourceText = current.text.takeIf { it.isNotBlank() },
+                )
+
+                val started = transcriber.startSession(config) { event ->
+                    handleVoiceEvent(token, event)
+                }
+
+                if (activeVoiceToken.get() != token) {
+                    started?.close()
+                    return@launch
+                }
+
+                if (started == null) {
+                    _scanState.update { state ->
+                        if (state is ScanUiState.QuickList &&
+                            state.voiceState == VoiceCaptureState.CONNECTING
+                        ) {
+                            state.copy(
+                                voiceState = VoiceCaptureState.IDLE,
+                                interimTranscript = "",
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                    return@launch
+                }
+
+                session = started
+                activeVoiceSession = started
+                _scanState.update { state ->
+                    if (state is ScanUiState.QuickList &&
+                        state.voiceState == VoiceCaptureState.CONNECTING
+                    ) {
+                        state.copy(voiceState = VoiceCaptureState.LISTENING)
+                    } else {
+                        state
+                    }
+                }
+
+                val completedNormally = withTimeoutOrNull(MAX_VOICE_SESSION_MS) {
+                    audioCapture.streamPcm16k { chunk ->
+                        if (activeVoiceToken.get() != token) {
+                            throw CancellationException("Voice session closed")
+                        }
+                        try {
+                            started.sendAudioChunk(chunk)
+                        } catch (io: IOException) {
+                            sendFailed = true
+                            throw io
+                        }
+                    }
+                    true
+                }
+
+                if (completedNormally == null && activeVoiceToken.get() == token) {
+                    activeVoiceSession = null
+                    _scanState.update { state ->
+                        if (state is ScanUiState.QuickList) {
+                            state.copy(voiceState = VoiceCaptureState.FINALIZING)
+                        } else {
+                            state
+                        }
+                    }
+                    try {
+                        started.endAudioStream()
+                    } catch (cancellation: CancellationException) {
+                        started.close()
+                        throw cancellation
+                    } catch (_: Exception) {
+                        started.close()
+                    } finally {
+                        activeVoiceToken.compareAndSet(token, token + 1L)
+                        _scanState.update { state ->
+                            if (state is ScanUiState.QuickList) {
+                                state.copy(
+                                    voiceState = VoiceCaptureState.IDLE,
+                                    interimTranscript = "",
+                                )
+                            } else {
+                                state
+                            }
+                        }
+                    }
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: SecurityException) {
+                if (activeVoiceToken.compareAndSet(token, token + 1L)) {
+                    activeVoiceSession = null
+                    session?.close()
+                    _scanState.update { state ->
+                        if (state is ScanUiState.QuickList) {
+                            state.copy(
+                                voiceState = VoiceCaptureState.IDLE,
+                                interimTranscript = "",
+                                errorRes = R.string.quick_list_mic_permission_denied,
+                                errorDetail = null,
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }
+            } catch (ex: IOException) {
+                if (activeVoiceToken.compareAndSet(token, token + 1L)) {
+                    activeVoiceSession = null
+                    session?.close()
+                    _scanState.update { state ->
+                        if (state is ScanUiState.QuickList) {
+                            state.copy(
+                                voiceState = VoiceCaptureState.IDLE,
+                                interimTranscript = "",
+                                errorRes = if (sendFailed) {
+                                    R.string.scan_error_network
+                                } else {
+                                    R.string.quick_list_mic_error
+                                },
+                                errorDetail = if (sendFailed) null else ex.message,
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }
+            } catch (ex: Exception) {
+                if (activeVoiceToken.compareAndSet(token, token + 1L)) {
+                    activeVoiceSession = null
+                    session?.close()
+                    _scanState.update { state ->
+                        if (state is ScanUiState.QuickList) {
+                            state.copy(
+                                voiceState = VoiceCaptureState.IDLE,
+                                interimTranscript = "",
+                                errorRes = R.string.quick_list_mic_error,
+                                errorDetail = ex.message,
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }
+            } finally {
+                if (voiceJob === currentCoroutineContext()[Job]) {
+                    voiceJob = null
+                }
+            }
+        }
+    }
+
+    fun stopLiveVoice() {
+        val current = _scanState.value as? ScanUiState.QuickList ?: return
+        if (current.voiceState == VoiceCaptureState.IDLE ||
+            current.voiceState == VoiceCaptureState.FINALIZING
+        ) {
+            return
+        }
+
+        val token = activeVoiceToken.get()
+        voiceJob?.cancel()
+        voiceJob = null
+
+        val session = activeVoiceSession
+        activeVoiceSession = null
+
+        if (session == null) {
+            activeVoiceToken.compareAndSet(token, token + 1L)
+            _scanState.update { state ->
+                if (state is ScanUiState.QuickList) {
+                    state.copy(
+                        voiceState = VoiceCaptureState.IDLE,
+                        interimTranscript = "",
+                    )
+                } else {
+                    state
+                }
+            }
+            return
+        }
+
+        _scanState.update { state ->
+            if (state is ScanUiState.QuickList) {
+                state.copy(voiceState = VoiceCaptureState.FINALIZING)
+            } else {
+                state
+            }
+        }
+
+        voiceStopJob = scope.launch {
+            try {
+                session.endAudioStream()
+            } catch (cancellation: CancellationException) {
+                session.close()
+                throw cancellation
+            } catch (_: Exception) {
+                session.close()
+            } finally {
+                activeVoiceToken.compareAndSet(token, token + 1L)
+                _scanState.update { state ->
+                    if (state is ScanUiState.QuickList) {
+                        state.copy(
+                            voiceState = VoiceCaptureState.IDLE,
+                            interimTranscript = "",
+                        )
+                    } else {
+                        state
+                    }
+                }
+                if (voiceStopJob === currentCoroutineContext()[Job]) {
+                    voiceStopJob = null
+                }
+            }
+        }
+    }
+
+    fun onMicPermissionDenied() {
+        _scanState.update { state ->
+            if (state !is ScanUiState.QuickList) return@update state
+            state.copy(
+                errorRes = R.string.quick_list_mic_permission_denied,
+                errorDetail = null,
+            )
         }
     }
 
     fun parseQuickListOffline() {
         val current = _scanState.value as? ScanUiState.QuickList ?: return
-        if (current.isParsingAi || scanJob?.isActive == true) return
+        if (current.isParsingAi ||
+            current.voiceState != VoiceCaptureState.IDLE ||
+            scanJob?.isActive == true
+        ) {
+            return
+        }
 
         val parsed = QuickListParser.parse(current.text)
         if (parsed.items.isEmpty()) {
@@ -172,7 +472,12 @@ class ScanCoordinator(
 
     fun parseQuickListWithAi() {
         val current = _scanState.value as? ScanUiState.QuickList ?: return
-        if (current.isParsingAi || scanJob?.isActive == true) return
+        if (current.isParsingAi ||
+            current.voiceState != VoiceCaptureState.IDLE ||
+            scanJob?.isActive == true
+        ) {
+            return
+        }
 
         val text = current.text
         if (text.isBlank()) {
@@ -623,6 +928,7 @@ class ScanCoordinator(
     }
 
     fun cancelOrDismiss() {
+        abortLiveVoice()
         scanJob?.cancel()
         scanJob = null
         sweepTempFiles()
@@ -712,6 +1018,7 @@ class ScanCoordinator(
     }
 
     fun clear() {
+        abortLiveVoice()
         scanJob?.cancel()
         scanJob = null
         keyTestJob?.cancel()
@@ -912,4 +1219,112 @@ class ScanCoordinator(
 
     private fun sanitizeCategory(category: String): String =
         Categories.sanitize(category) ?: Categories.UNCATEGORIZED
+
+    private fun handleVoiceEvent(token: Long, event: LiveTranscriptionEvent) {
+        if (activeVoiceToken.get() != token) return
+        when (event) {
+            LiveTranscriptionEvent.Ready -> {
+                _scanState.update { state ->
+                    if (state is ScanUiState.QuickList &&
+                        state.voiceState == VoiceCaptureState.CONNECTING
+                    ) {
+                        state.copy(voiceState = VoiceCaptureState.LISTENING)
+                    } else {
+                        state
+                    }
+                }
+            }
+            is LiveTranscriptionEvent.Interim -> {
+                _scanState.update { state ->
+                    if (state is ScanUiState.QuickList &&
+                        state.voiceState != VoiceCaptureState.IDLE
+                    ) {
+                        state.copy(interimTranscript = event.text)
+                    } else {
+                        state
+                    }
+                }
+            }
+            is LiveTranscriptionEvent.Final -> {
+                // SMART mode returns the full cumulative session transcript; replace buffer.
+                _scanState.update { state ->
+                    if (state is ScanUiState.QuickList) {
+                        state.copy(
+                            text = event.text,
+                            interimTranscript = "",
+                        )
+                    } else {
+                        state
+                    }
+                }
+            }
+            is LiveTranscriptionEvent.Failed -> {
+                if (activeVoiceToken.compareAndSet(token, token + 1L)) {
+                    voiceJob?.cancel()
+                    voiceJob = null
+                    val session = activeVoiceSession
+                    activeVoiceSession = null
+                    session?.close()
+                    _scanState.update { state ->
+                        if (state is ScanUiState.QuickList) {
+                            state.copy(
+                                voiceState = VoiceCaptureState.IDLE,
+                                interimTranscript = "",
+                                errorRes = event.reason.toErrorStringRes(),
+                                errorDetail = event.detail,
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }
+            }
+            LiveTranscriptionEvent.Closed -> {
+                if (activeVoiceToken.get() == token) {
+                    voiceJob?.cancel()
+                    voiceJob = null
+                    activeVoiceSession = null
+                    _scanState.update { state ->
+                        if (state is ScanUiState.QuickList &&
+                            state.voiceState != VoiceCaptureState.FINALIZING
+                        ) {
+                            state.copy(
+                                voiceState = VoiceCaptureState.IDLE,
+                                interimTranscript = "",
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun abortLiveVoice() {
+        activeVoiceToken.incrementAndGet()
+        voiceJob?.cancel()
+        voiceJob = null
+        voiceStopJob?.cancel()
+        voiceStopJob = null
+        val session = activeVoiceSession
+        activeVoiceSession = null
+        session?.close()
+    }
+
+    private fun BillScanFailure.toErrorStringRes(): Int = when (this) {
+        BillScanFailure.MISSING_API_KEY -> R.string.scan_error_missing_key
+        BillScanFailure.INVALID_API_KEY -> R.string.scan_error_invalid_key
+        BillScanFailure.RATE_LIMITED -> R.string.scan_error_rate_limited
+        BillScanFailure.NETWORK -> R.string.scan_error_network
+        BillScanFailure.SERVER -> R.string.scan_error_server
+        BillScanFailure.UNREADABLE_RESPONSE -> R.string.scan_error_unreadable
+        BillScanFailure.EMPTY_BILL -> R.string.scan_error_empty
+    }
+
+    private companion object {
+        const val MAX_CUSTOM_VOCABULARY_TERMS = 100
+        /** Stop gracefully before gemini-transcribe-live-1's 10-minute streaming limit. */
+        const val MAX_VOICE_SESSION_MS = 9 * 60 * 1_000L
+    }
 }

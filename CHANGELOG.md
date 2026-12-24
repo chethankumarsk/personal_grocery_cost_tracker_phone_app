@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.0 — 24 December 2026
+
+### Gemini Live Voice Dictation in Quick List (`gemini-transcribe-live-1`)
+- **Speak with Gemini Live.** Adds opt-in, in-app live voice dictation to **Quick list / Voice** powered by `models/gemini-transcribe-live-1` over the Gemini `v1beta` `BidiGenerateContent` WebSocket in `SMART` mode—zero new Gradle dependencies (pure JVM RFC 6455 `LiveWebSocketClient` + Android `AudioRecord` via `AndroidVoiceAudioCapture`).
+- **Grocery vocabulary & editing context.** Automatically seeds `customVocabulary` with up to 100 deduplicated item names from your local catalog and passes any existing Quick-list draft as `sourceText` (UTF-8-safe 60,000-byte cap) so spoken additions stay consistent with your grocery names.
+- **Live interim preview & safe lifecycle.** Displays a live **Hearing…** interim card while listening, updates the transcript in place under `SMART` mode semantics, auto-stops gracefully at 9 minutes (ahead of the 10-minute API limit), preserves existing draft text if a network/mic error occurs, and cleanly tears down sessions on cancel or navigation.
+- **Privacy & offline fallback.** Requests `RECORD_AUDIO` at runtime only when you tap **Speak with Gemini Live**; 16 kHz mono PCM audio streams purely in RAM and is never saved to disk. Offline Quick-list typing and keyboard-mic dictation continue working without a Gemini API key or microphone permission.
+- **Tests, lint & size.** Adds `GeminiLiveTranscriberTest` (8 tests covering `SMART` setup JSON, UTF-8 truncation, audio/end wire frames, binary/text/fragmented RFC 6455 loopback server frames, `PING`/`PONG`, HTTP 401/429, and WS 1008 error mapping) and expands `BillScanUiTest` (+2 live-voice lifecycle and mic-permission-denied tests) → **235 JVM tests across 35 suites (34 test files)** (0 failures), **11 connected Android tests** (`GroceryDatabaseMigrationTest` 7/7, `ApkVerifierTest` 4/4); `lintDebug` reports **0 errors (29 warnings)**; signed R8 release APK is **~1.95 MB**.
+
 ## 1.8.0 — 24 December 2026
 
 ### Quick-list / Voice Entry, Learned Aliases & Shopping Auto-Prices

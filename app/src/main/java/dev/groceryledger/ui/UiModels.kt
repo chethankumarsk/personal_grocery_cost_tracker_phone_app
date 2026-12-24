@@ -212,6 +212,13 @@ data class ReviewedBill(
     val items: List<ReviewedBillItem> = emptyList(),
 )
 
+enum class VoiceCaptureState {
+    IDLE,
+    CONNECTING,
+    LISTENING,
+    FINALIZING,
+}
+
 sealed interface ScanUiState {
     data object Idle : ScanUiState
     data class SourcePicker(val hasApiKey: Boolean) : ScanUiState
@@ -219,6 +226,8 @@ sealed interface ScanUiState {
         val text: String = "",
         val hasApiKey: Boolean = false,
         val isParsingAi: Boolean = false,
+        val voiceState: VoiceCaptureState = VoiceCaptureState.IDLE,
+        val interimTranscript: String = "",
         val errorRes: Int? = null,
         val errorDetail: String? = null,
     ) : ScanUiState

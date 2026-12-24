@@ -298,7 +298,15 @@
     <string name="quick_list_title">Quick list / Voice</string>
     <string name="quick_list_input_label">Items and prices</string>
     <string name="quick_list_input_placeholder">Milk 60, onions 1 kg 45, coriander 10</string>
-    <string name="quick_list_voice_hint">Use your keyboard mic to dictate, or type one item per line or separated by commas.</string>
+    <string name="quick_list_voice_start">Speak with Gemini Live</string>
+    <string name="quick_list_voice_connecting">Connecting live voice…</string>
+    <string name="quick_list_voice_stop">Stop listening</string>
+    <string name="quick_list_voice_finalizing">Finishing transcription…</string>
+    <string name="quick_list_voice_interim_label">Hearing…</string>
+    <string name="quick_list_mic_permission_denied">Microphone permission is needed for Gemini Live voice dictation.</string>
+    <string name="quick_list_mic_error">Could not read from the microphone. Try again.</string>
+    <string name="quick_list_voice_hint_live">Tap Speak with Gemini Live to dictate directly, or type items separated by commas or new lines. Audio streams live and is never saved.</string>
+    <string name="quick_list_voice_hint_no_key">Use your keyboard mic to dictate, or type one item per line or separated by commas. Add a Gemini API key in Settings to unlock Gemini Live voice dictation.</string>
     <string name="quick_list_parse_offline">Review items</string>
     <string name="quick_list_parse_ai">Parse with AI</string>
     <string name="quick_list_parsing_ai">Parsing…</string>
@@ -363,7 +371,7 @@
     <string name="scan_error_save_failed">Could not save scanned items.</string>
 
     <string name="settings_ai_scan">Bill scanning (AI)</string>
-    <string name="ai_scan_description">Use your own Gemini API key to extract items and dates from paper bills or Blinkit PDFs/screenshots. Delivery and handling fees are ignored. Bills are sent with store=false and photos are deleted immediately after extraction.</string>
+    <string name="ai_scan_description">Use your own Gemini API key to extract items and dates from paper bills or Blinkit PDFs/screenshots, and for Gemini Live voice dictation in Quick list. Delivery and handling fees are ignored. Bills are sent with store=false, photos are deleted immediately after extraction, and voice audio is never saved.</string>
     <string name="gemini_api_key">Gemini API key</string>
     <string name="gemini_key_not_set">No API key saved.</string>
     <string name="gemini_key_saved">Saved key: %1$s</string>

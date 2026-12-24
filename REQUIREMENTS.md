@@ -1,27 +1,29 @@
 # Grocery Cost Tracker — Requirements
 
-- **Version:** 1.5 (released 1.8.0 on schema v6)
+- **Version:** 1.5 (released 1.9.0 on schema v6)
 - **Date:** 24 December 2026
-- **Status:** v1 + categories + category filter + clickable monthly category totals (% share) + recent-item chips + per-item price history (Total / per-unit mode + axis labels) + global item search + monthly budget + unit price + editable shopping list with autocomplete & auto-filled prices + home-screen widget (Add item + Scan bill) & static launcher shortcuts + manual check/in-app update + R8 release shrinking + CI + opt-in bill scanner + quick-list/voice entry + learned item aliases & review bulk helpers implemented (1.8.0 published); physical-device QA pending
+- **Status:** v1 + categories + category filter + clickable monthly category totals (% share) + recent-item chips + per-item price history (Total / per-unit mode + axis labels) + global item search + monthly budget + unit price + editable shopping list with autocomplete & auto-filled prices + home-screen widget (Add item + Scan bill) & static launcher shortcuts + manual check/in-app update + R8 release shrinking + CI + opt-in bill scanner + quick-list/voice entry (with Gemini Live voice dictation) + learned item aliases & review bulk helpers implemented (1.9.0 published); physical-device QA pending
 - **App name:** Grocery Ledger
 - **Platform:** Android, single user, offline-first, INR
 
 ## 0. Implementation status (24 December 2026)
 
 - v1, categories, category management, clickable monthly category totals with percentage share, global item search, unit-price history mode, editable shopping list with autocomplete and auto-filled prices, R8 shrinking, CI, both update paths, the opt-in **Bill & Blinkit Order Scanner**, quick-list/voice entry, learned item aliases, widget Scan bill button, and static launcher shortcuts are implemented in Kotlin + Jetpack Compose with Room (**schema v6**) and DataStore (see section 5.16 and `CHANGELOG.md`).
+- **Added in 1.9.0:**
+  - **Speak with Gemini Live (`gemini-transcribe-live-1`)** (SCAN-9): opt-in, in-app live voice dictation inside **Quick list / Voice** over `v1beta` `BidiGenerateContent` WebSocket (`LiveTranscriber`, `GeminiLiveTranscriber`, `GeminiLiveTranscribeJson`, zero-dependency RFC 6455 `LiveWebSocketClient`, `AndroidVoiceAudioCapture`) in `SMART` mode with catalog `customVocabulary` (up to 100 items), `sourceText` seeding, live **Hearing…** interim card, 9-minute graceful auto-stop, and in-RAM 16 kHz PCM capture (`RECORD_AUDIO` requested only on tap; offline Quick-list typing and keyboard mic remain available without an API key).
 - **Added in 1.8.0:**
   - **Quick-list / Voice multi-item entry** (SCAN-9): offline `QuickListParser` plus optional Gemini `extractFromText` into the existing `BillScanScreen` Review UI; works without an API key, and keyboard mic dictation requires no extra permissions.
   - **Learned item aliases, Review bulk helpers & Retry** (SCAN-10..SCAN-12): additive Room `MIGRATION_5_6` (`item_aliases` table, `ItemAliasRepository` / `OfflineItemAliasRepository`), automatic alias rewrite + catalog category inheritance in `BillScanNormalizer`, automatic alias learning on saving reviewed bills, Settings learned-name count & **Clear learned names** (also cleared by **Delete all data**), **Select all / Unselect all** and bulk **Set category** (`BulkCategoryPickerDialog`), and a **Try again** button on failed scans.
   - **Widget Scan bill, launcher shortcuts & shopping-list prices** (SHOP-5, WIDGET-4): **Scan bill** button on the home-screen widget, static launcher shortcuts (**Scan bill**, **Add item**, **Shopping list** in `res/xml/shortcuts.xml` wired through `MainActivity` → `GroceryLedgerApp`), and shopping list auto-filled last paid catalog prices (`ExpenseRepository.latestPriceFor` on add and check-off, muted `"Tap to add price"` hint, checked priced count + total on **Add checked**).
-- Automated tests: **225 JVM tests across 34 suites (33 test files)** (0 failures, deterministic across reruns) and **11 instrumentation tests** (`GroceryDatabaseMigrationTest` 7/7 incl. `5→6` and `1→6`, `ApkVerifierTest` 4/4).
+- Automated tests: **235 JVM tests across 35 suites (34 test files)** (0 failures, deterministic across reruns) and **11 instrumentation tests** (`GroceryDatabaseMigrationTest` 7/7 incl. `5→6` and `1→6`, `ApkVerifierTest` 4/4).
 - Black-box AVD automation (`grocery_ledger_avd_aehd_automation`): **10 UiAutomator tests across 3 suites** (`AppSmokeTest`, `AddEntrySheetTest`, `FeatureFlowsTest`).
-- Debug and signed release APKs build; R8 minification and resource shrinking keep 1.8.0 `app-release.apk` at **~1.93 MB** (zero new Gradle dependencies). `lintDebug` reports **0 errors (29 warnings)** with `UnusedResources` clean.
+- Debug and signed release APKs build; R8 minification and resource shrinking keep 1.9.0 `app-release.apk` at **~1.95 MB** (zero new Gradle dependencies). `lintDebug` reports **0 errors (29 warnings)** with `UnusedResources` clean.
 - CI workflow `.github/workflows/ci.yml` runs `:app:testDebugUnitTest` and `:app:lintDebug` on push and pull requests to `main`.
-- Release package: `dev.groceryledger`; version **1.8.0 / versionCode 16**; minSdk 26, compile/target SDK 36.
+- Release package: `dev.groceryledger`; version **1.9.0 / versionCode 17**; minSdk 26, compile/target SDK 36.
 - Release keystore created outside the repository; the first real install should use the signed release APK.
-- Network is used only for the user-initiated GitHub Releases check/download and the opt-in, user-initiated Gemini API bill/order scan (plus manual **Test key**).
+- Network is used only for the user-initiated GitHub Releases check/download and the opt-in, user-initiated Gemini API bill/order scan & live voice dictation (plus manual **Test key**).
 - LLM/developer context: `AGENTS.md`, `docs/KNOWLEDGE_GRAPH.md`, and the machine-readable `docs/knowledge-graph.json`.
-- GitHub release **v1.8.0** is the latest published release; the update checker resolves it. The 1.4.0 → 1.5.2 upgrade still needs a physical-device pass.
+- GitHub release **v1.9.0** is the latest published release; the update checker resolves it. The 1.4.0 → 1.5.2 upgrade still needs a physical-device pass.
 - Remaining: manual visual/performance QA on a physical Android phone and an end-to-end in-app update test against a published newer release.
 
 ---
@@ -267,7 +269,7 @@ With Sunday week start, the week containing 29 Oct is 25–31 Oct and totals ₹
 - **SCAN-6 (Must):** Review screen displays store name, editable date capped at `today`, defaulted/clamped/fee badges, printed-total mismatch warning, possible-duplicate badges (pre-deselected against existing entries on that date), inline edit/add/remove item dialogs, partial-batch warning, and discard confirmation.
 - **SCAN-7 (Must):** Saving writes all selected reviewed items atomically inside a single Room transaction (`addBatch`), refreshing catalog metadata once per distinct normalized name.
 - **SCAN-8 (Must):** **Settings → Bill scanning (AI)** provides masked key status, **Set/Change/Test/Remove key**, inline exhaustive failure feedback, privacy note, and `GeminiScanModel` selection stored in DataStore (`scan_model`).
-- **SCAN-9 (Should):** **Quick list / Voice** entry (`QuickListParser` in `domain/scan`) parses multi-item pasted or dictated notes offline (lines, semicolons, commas preserving thousands separators, bullets/numbering, leading/trailing INR prices, numeric and word quantities like `half`/`quarter`, and common units) directly into the `BillScanScreen` Review UI, defaulting to the selected calendar date (clamped to `today`) and surfacing unparsed segment counts. Works without an API key; keyboard mic dictation requires no extra permissions. When a key is configured, optional **Parse with AI** calls `BillScanner.extractFromText` (`POST /v1/interactions`, `store: false`).
+- **SCAN-9 (Should):** **Quick list / Voice** entry (`QuickListParser` in `domain/scan`) parses multi-item pasted or dictated notes offline (lines, semicolons, commas preserving thousands separators, bullets/numbering, leading/trailing INR prices, numeric and word quantities like `half`/`quarter`, and common units) directly into the `BillScanScreen` Review UI, defaulting to the selected calendar date (clamped to `today`) and surfacing unparsed segment counts. Works offline without an API key (typing or keyboard mic dictation). When a Gemini API key is configured, Quick list unlocks: (a) in-app **Speak with Gemini Live** dictation powered by `models/gemini-transcribe-live-1` over the `v1beta` `BidiGenerateContent` WebSocket (`SMART` mode, catalog `customVocabulary` up to 100 terms, `sourceText` seeding, separate live `interimInputTranscription` banner, full-buffer replacement on `inputTranscription`, `audioStreamEnd` Hybrid VAD flush, 9-minute safety auto-stop, and in-RAM 16 kHz PCM capture via `AudioRecord` with `RECORD_AUDIO` requested only on tap and never saved to disk), and (b) optional **Parse with AI** via `BillScanner.extractFromText` (`POST /v1/interactions`, `store: false`).
 - **SCAN-10 (Should):** **Learned item aliases** stored locally in Room schema v6 (`item_aliases` table, additive `MIGRATION_5_6`, `ItemAliasRepository` / `OfflineItemAliasRepository`). `BillScanNormalizer` rewrites matching raw names to the learned canonical name (showing `"Matched from …"` in Review) and inherits a non-`Uncategorized` catalog category. Saving a reviewed bill automatically learns renamed selected items (best-effort). **Settings → Bill scanning (AI)** displays the learned count and a **Clear learned names** action; **Delete all data** also clears learned names.
 - **SCAN-11 (Should):** **Bill Review bulk helpers**: each bill card offers **Select all / Unselect all** and **Set category** (`BulkCategoryPickerDialog`), applying the chosen category to selected items (or all items if none are selected).
 - **SCAN-12 (Should):** Failed scan states show a **Try again** button (`scan_try_again`) that returns to the source picker.
@@ -447,7 +449,7 @@ Calendar (home, AppScreen.Calendar)
 | S20 | Import a file while entries already exist | New entries merge in; existing entries are untouched |
 | S21 | Import a file with a newer `format_version` | Rejected with an "update the app" message; no data changes |
 | S22 | Tap Check for updates when the latest release is `v1.0.0` and the app is 1.0.0 | "You're up to date" dialog; no install action |
-| S23 | Tap Check for updates when `v1.8.0` is published and the app is 1.4.0 | Update dialog shows 1.8.0 and notes; Download and install verifies and opens Android's installer, and Open release page opens the browser |
+| S23 | Tap Check for updates when `v1.9.0` is published and the app is 1.4.0 | Update dialog shows 1.9.0 and notes; Download and install verifies and opens Android's installer, and Open release page opens the browser |
 | S24 | Tap Check for updates when the repository has no releases | Friendly "No releases yet" dialog |
 | S25 | Tap Check for updates while offline or rate-limited | Friendly failure message with retry/close; no crash |
 | S26 | Open Settings without tapping Check for updates | No network request is made |
@@ -500,7 +502,7 @@ Calendar (home, AppScreen.Calendar)
 | Item | Status |
 | --- | --- |
 | Physical-device visual and performance QA | Pending |
-| Publish the first GitHub release (`v1.1.0` or later) | Done - `v1.8.0` is the latest published release with signed APK |
+| Publish the first GitHub release (`v1.1.0` or later) | Done - `v1.9.0` is the latest published release with signed APK |
 | End-to-end in-app update against a published newer release | Partial: verified on the emulator (1.4.0 → 1.5.0 and 1.5.0 → 1.5.2, data intact); the 1.4.0 → 1.5.2 upgrade on a physical device is pending |
 | Optional Play Store publication | Not planned for v1 |
 
@@ -630,7 +632,7 @@ When adding a feature or field:
 | WIDGET-4 | Done | Widget **Scan bill** button (`ACTION_OPEN_BILL_SCAN`) plus static launcher shortcuts (`res/xml/shortcuts.xml`: **Scan bill**, **Add item**, **Shopping list**). |
 | SRCH-1..SRCH-3 | Done | Global `ItemSearchScreen` from calendar top bar searches `item_catalog` and opens `PriceHistorySheet` (returning to search on close; switching to Calendar on edit). |
 | SCAN-1..SCAN-8 | Done | Opt-in Bill & Blinkit Order Scanner (`domain/scan`, `data/scan`, `ui/scan`, `ScanCoordinator`), Share Sheet `ACTION_SEND`/`ACTION_SEND_MULTIPLE`, `store: false` Gemini `v1/interactions` + manual `Test key`, Keystore-encrypted `gemini_key.enc` outside `datastore/` backup allowlist, immediate `scan_tmp/` cleanup + startup sweep, Indian date & fee filtering, Review duplicate detection & atomic `addBatch`. |
-| SCAN-9..SCAN-12 | Done | Offline `QuickListParser` + optional Gemini `extractFromText` (keyboard mic compatible, no extra permissions), Room v6 `item_aliases` (`MIGRATION_5_6`, auto-rewrite/category inheritance/learning, Settings count & Clear), Review bulk Select/Unselect all & Set category, and **Try again** on failed scans. |
+| SCAN-9..SCAN-12 | Done | Offline `QuickListParser` + opt-in **Speak with Gemini Live** (`gemini-transcribe-live-1` `v1beta` WebSocket `SMART` mode with catalog vocabulary, `sourceText`, interim preview, in-RAM `AudioRecord`) + optional Gemini `extractFromText`, Room v6 `item_aliases` (`MIGRATION_5_6`, auto-rewrite/category inheritance/learning, Settings count & Clear), Review bulk Select/Unselect all & Set category, and **Try again** on failed scans. |
 
 ### 17.2 Non-functional requirements
 
@@ -644,8 +646,8 @@ When adding a feature or field:
 | NFR-6 | Done | minSdk 26; compile/target SDK 36. |
 | NFR-7 | Done | No analytics/ads/servers; manual GitHub check plus user-started APK download; backup disclosed. |
 | NFR-8 | Partial | Selected date and `AppScreen` survive process death; editor draft survives configuration changes but not process death. |
-| NFR-9 | Done | **225 JVM tests across 34 suites (33 test files)**, **11 instrumentation tests**, and **10 black-box AVD tests across 3 suites**. |
-| NFR-10 | Done | Release 1.8.0 APK **~1.93 MB** with R8 minification and resource shrinking (down from ~7.80 MB); debug under 20 MB. |
+| NFR-9 | Done | **235 JVM tests across 35 suites (34 test files)**, **11 instrumentation tests**, and **10 black-box AVD tests across 3 suites**. |
+| NFR-10 | Done | Release 1.9.0 APK **~1.95 MB** with R8 minification and resource shrinking (down from ~7.80 MB); debug under 20 MB. |
 | NFR-11 | Done | Migration policy and exported schemas (`1.json`–`6.json`) in place; `1→2`, `2→3`, `3→4`, `4→5`, `5→6`, `1→5`, and `1→6` all pass. |
 
 ### 17.3 Maintainability requirements
@@ -656,13 +658,13 @@ When adding a feature or field:
 | MNT-7 | Done | Schema JSON (`1.json`–`6.json`) exported; migrations `1→2`, `2→3`, `3→4`, `4→5`, `5→6`, `1→5`, and `1→6` are covered by instrumentation tests. |
 | MNT-8..MNT-13 | Done | Additive policy, single-pass rebuildable catalog, versioned CSV v3, stable settings keys, UID stability, stable applicationId, signed release. |
 | MNT-14 | Done | Release keystore outside the repo; first real install should use the final release-signed APK. |
-| MNT-15 | Partial | versionCode 16 / versionName 1.8.0 / changelog present; git tags managed on release commits. |
+| MNT-15 | Partial | versionCode 17 / versionName 1.9.0 / changelog present; git tags managed on release commits. |
 | MNT-16 | Done | Version catalog and wrapper committed. |
-| MNT-17 | Done | Debug/release variants; R8-shrunk signed release builds (~1.93 MB for 1.8.0); manual update check; verified in-app download/install plus browser fallback. |
+| MNT-17 | Done | Debug/release variants; R8-shrunk signed release builds (~1.95 MB for 1.9.0); manual update check; verified in-app download/install plus browser fallback. |
 | MNT-18 | Done | One-command tests/lint/build; **0 lint errors (29 warnings)**; CI workflow `.github/workflows/ci.yml` runs `:app:testDebugUnitTest` and `:app:lintDebug` on push/PR to `main`. |
 | MNT-19 | Done | No feature flags or remote config; additive seams. |
 | MNT-20 | Done | README, architecture, ADRs, release guide, AGENTS.md, knowledge graph. |
-| MNT-21 | Done | **225 JVM tests (34 suites / 33 files)** + **11 instrumentation tests** + **10 AVD black-box tests (3 suites)**. |
+| MNT-21 | Done | **235 JVM tests (35 suites / 34 files)** + **11 instrumentation tests** + **10 AVD black-box tests (3 suites)**. |
 | MNT-22 | Partial | Patterns followed; physical-device accessibility QA pending. |
 
 ### 17.4 Acceptance scenarios
@@ -702,20 +704,21 @@ When adding a feature or field:
 
 ### 17.5 Automated test inventory
 
-1.8.0 automated test inventory (**225 JVM tests across 34 suites / 33 test files**, **11 instrumentation tests**, **10 black-box AVD tests across 3 suites**, `lintDebug` **0 errors (29 warnings)**, R8 release APK **~1.93 MB**):
+Current automated test inventory (**235 JVM tests across 35 suites / 34 test files**, **11 instrumentation tests**, **10 black-box AVD tests across 3 suites**, `lintDebug` **0 errors (29 warnings)**, R8 release APK **~1.95 MB**):
 
 | Test suite | Tests |
 | --- | --- |
 | AddEntryUiTest | 3 |
 | BillMediaPreprocessorTest | 9 |
 | BillScanNormalizerTest | 9 |
-| BillScanUiTest | 11 |
+| BillScanUiTest | 13 |
 | BudgetUiTest | 4 |
 | CalendarUiTest | 5 |
 | CategoryFilterUiTest | 3 |
 | CsvBackupTest | 13 |
 | GeminiBillScannerTest | 9 |
 | GeminiKeyStoreTest | 9 |
+| GeminiLiveTranscriberTest | 8 |
 | ItemAliasRepositoryTest | 4 |
 | OfflineExpenseRepositoryTest | 30 |
 | QuickListParserTest | 9 |
@@ -740,7 +743,7 @@ When adding a feature or field:
 | ShoppingListScreenTest | 5 |
 | ShoppingListUiTest | 4 |
 | UnitPriceUiTest | 1 |
-| **Total (34 suites / 33 files)** | **225** |
+| **Total (35 suites / 34 files)** | **235** |
 
 Instrumented (`app/src/androidTest`, **11** tests): `GroceryDatabaseMigrationTest` (7) covers `1→2`, `2→3`, `3→4`, `4→5`, `5→6`, `1→5`, and chained `1→6`; `ApkVerifierTest` (4) covers package, version, signature acceptance, and non-APK rejection against the installed APK.
 
@@ -749,5 +752,5 @@ Black-box AVD automation (`grocery_ledger_avd_aehd_automation`, **10** tests acr
 ### 17.6 Remaining work
 
 1. Manual device QA: visual layout, TalkBack, 200% font, performance, install-over-update, and the in-app permission/installer dialogs.
-2. ~~Publish the first GitHub release with the signed APK~~ - done: `v1.8.0` is the latest published release. Next: verify the 1.4.0 → 1.5.2 upgrade with **Download and install**.
+2. ~~Publish the first GitHub release with the signed APK~~ - done: `v1.9.0` is the latest published release. Next: verify the 1.4.0 → 1.5.2 upgrade with **Download and install**.
 3. Optional: automatic update checks, spend-intensity shading.

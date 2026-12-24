@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Used only by the user-initiated GitHub update check/APK download and opt-in Gemini bill scanning. -->
+    <!-- Used only by the user-initiated GitHub update check/APK download and opt-in Gemini bill scanning / live voice dictation. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Requested at runtime only when the user starts Gemini Live voice dictation in Quick list. Audio streams in RAM and is never saved to disk. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Used only when the user chooses Download and install for an update. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
