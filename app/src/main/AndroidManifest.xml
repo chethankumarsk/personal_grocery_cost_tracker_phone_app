@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Used only by the user-initiated GitHub update check and APK download. -->
+    <!-- Used only by the user-initiated GitHub update check/APK download and opt-in Gemini bill scanning. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Used only when the user chooses Download and install for an update. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -38,6 +38,9 @@
                 <data android:mimeType="image/*" />
                 <data android:mimeType="application/pdf" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <provider

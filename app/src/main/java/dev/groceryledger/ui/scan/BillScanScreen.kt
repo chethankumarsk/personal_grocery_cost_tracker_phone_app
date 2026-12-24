@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -91,6 +92,13 @@ fun BillScanScreen(
     onUpdateBillDate: (billId: Long, date: LocalDate) -> Unit,
     onSave: () -> Unit,
     onDismiss: () -> Unit,
+    onOpenQuickList: () -> Unit = {},
+    onQuickListTextChange: (String) -> Unit = {},
+    onParseQuickListOffline: () -> Unit = {},
+    onParseQuickListWithAi: () -> Unit = {},
+    onSetAllItemsSelected: (billId: Long, selected: Boolean) -> Unit = { _, _ -> },
+    onSetCategoryForBill: (billId: Long, category: String) -> Unit = { _, _ -> },
+    onTryAgain: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -98,6 +106,7 @@ fun BillScanScreen(
 
     var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
     var datePickerBillId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var bulkCategoryBillId by rememberSaveable { mutableStateOf<Long?>(null) }
     var itemEditorTarget by remember { mutableStateOf<ItemEditorTarget?>(null) }
 
     val cameraLauncher = rememberLauncherForActivityResult(
@@ -168,9 +177,19 @@ fun BillScanScreen(
         is ScanUiState.SourcePicker -> SourcePickerContent(
             hasApiKey = state.hasApiKey,
             snackbarHostState = snackbarHostState,
+            onOpenQuickList = onOpenQuickList,
             onTakePhoto = launchCamera,
             onPickFiles = launchDocumentPicker,
             onOpenSettings = onOpenSettings,
+            onClose = onDismiss,
+        )
+
+        is ScanUiState.QuickList -> QuickListContent(
+            state = state,
+            snackbarHostState = snackbarHostState,
+            onTextChange = onQuickListTextChange,
+            onParseOffline = onParseQuickListOffline,
+            onParseWithAi = onParseQuickListWithAi,
             onClose = onDismiss,
         )
 
@@ -193,6 +212,7 @@ fun BillScanScreen(
             state = state,
             snackbarHostState = snackbarHostState,
             onOpenSettings = onOpenSettings,
+            onTryAgain = onTryAgain,
             onClose = onDismiss,
         )
 
@@ -202,6 +222,8 @@ fun BillScanScreen(
                 snackbarHostState = snackbarHostState,
                 onRequestClose = requestClose,
                 onPickDate = { billId -> datePickerBillId = billId },
+                onSetAllItemsSelected = onSetAllItemsSelected,
+                onOpenBulkCategory = { billId -> bulkCategoryBillId = billId },
                 onToggleItem = onToggleItem,
                 onEditItem = { billId, item -> itemEditorTarget = ItemEditorTarget(billId, item) },
                 onAddItem = { billId -> itemEditorTarget = ItemEditorTarget(billId, null) },
@@ -217,6 +239,20 @@ fun BillScanScreen(
                         today = today,
                         onDateSelected = { newDate -> onUpdateBillDate(targetBillId, newDate) },
                         onDismiss = { datePickerBillId = null },
+                    )
+                }
+            }
+
+            bulkCategoryBillId?.let { targetBillId ->
+                val targetBill = state.bills.firstOrNull { it.id == targetBillId }
+                if (targetBill != null) {
+                    BulkCategoryPickerDialog(
+                        categories = categories,
+                        onSelectCategory = { category ->
+                            onSetCategoryForBill(targetBillId, category)
+                            bulkCategoryBillId = null
+                        },
+                        onDismiss = { bulkCategoryBillId = null },
                     )
                 }
             }
@@ -284,6 +320,7 @@ fun BillScanScreen(
 private fun SourcePickerContent(
     hasApiKey: Boolean,
     snackbarHostState: SnackbarHostState,
+    onOpenQuickList: () -> Unit,
     onTakePhoto: () -> Unit,
     onPickFiles: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -321,6 +358,23 @@ private fun SourcePickerContent(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedButton(
+                    onClick = onOpenQuickList,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("scan_quick_list"),
+                ) {
+                    Text(stringResource(R.string.scan_quick_list))
+                }
+                Text(
+                    text = stringResource(R.string.scan_quick_list_caption),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             if (!hasApiKey) {
                 Card(
@@ -362,7 +416,7 @@ private fun SourcePickerContent(
                     }
                 }
             } else {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(4.dp))
                 Button(
                     onClick = onTakePhoto,
                     modifier = Modifier
@@ -380,6 +434,112 @@ private fun SourcePickerContent(
                         .testTag("scan_pick_files"),
                 ) {
                     Text(stringResource(R.string.scan_pick_files))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QuickListContent(
+    state: ScanUiState.QuickList,
+    snackbarHostState: SnackbarHostState,
+    onTextChange: (String) -> Unit,
+    onParseOffline: () -> Unit,
+    onParseWithAi: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.quick_list_title)) },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier.testTag("scan_close"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.close),
+                        )
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            OutlinedTextField(
+                value = state.text,
+                onValueChange = onTextChange,
+                enabled = !state.isParsingAi,
+                minLines = 5,
+                isError = state.errorRes != null,
+                label = { Text(stringResource(R.string.quick_list_input_label)) },
+                placeholder = { Text(stringResource(R.string.quick_list_input_placeholder)) },
+                supportingText = { Text(stringResource(R.string.quick_list_voice_hint)) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("quick_list_input"),
+            )
+
+            state.errorRes?.let { errorRes ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(errorRes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("quick_list_error"),
+                    )
+                    if (!state.errorDetail.isNullOrBlank()) {
+                        Text(
+                            text = state.errorDetail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            Button(
+                onClick = onParseOffline,
+                enabled = state.text.isNotBlank() && !state.isParsingAi,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("quick_list_parse_offline"),
+            ) {
+                Text(stringResource(R.string.quick_list_parse_offline))
+            }
+
+            if (state.hasApiKey) {
+                OutlinedButton(
+                    onClick = onParseWithAi,
+                    enabled = state.text.isNotBlank() && !state.isParsingAi,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("quick_list_parse_ai"),
+                ) {
+                    if (state.isParsingAi) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.quick_list_parsing_ai))
+                    } else {
+                        Text(stringResource(R.string.quick_list_parse_ai))
+                    }
                 }
             }
         }
@@ -530,6 +690,7 @@ private fun FailedContent(
     state: ScanUiState.Failed,
     snackbarHostState: SnackbarHostState,
     onOpenSettings: () -> Unit,
+    onTryAgain: () -> Unit,
     onClose: () -> Unit,
 ) {
     val showSettingsButton = !state.hasApiKey ||
@@ -602,6 +763,25 @@ private fun FailedContent(
                 ) {
                     Text(stringResource(R.string.scan_open_settings))
                 }
+                OutlinedButton(
+                    onClick = onTryAgain,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("scan_try_again"),
+                ) {
+                    Text(stringResource(R.string.scan_try_again))
+                }
+            } else {
+                Button(
+                    onClick = onTryAgain,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("scan_try_again"),
+                ) {
+                    Text(stringResource(R.string.scan_try_again))
+                }
             }
 
             OutlinedButton(
@@ -623,6 +803,8 @@ private fun ReviewContent(
     snackbarHostState: SnackbarHostState,
     onRequestClose: () -> Unit,
     onPickDate: (billId: Long) -> Unit,
+    onSetAllItemsSelected: (billId: Long, selected: Boolean) -> Unit,
+    onOpenBulkCategory: (billId: Long) -> Unit,
     onToggleItem: (billId: Long, itemId: Long) -> Unit,
     onEditItem: (billId: Long, item: ReviewedBillItem) -> Unit,
     onAddItem: (billId: Long) -> Unit,
@@ -742,6 +924,8 @@ private fun ReviewContent(
                     billIndex = index,
                     isSaving = state.isSaving,
                     onPickDate = { onPickDate(bill.id) },
+                    onSetAllSelected = { selected -> onSetAllItemsSelected(bill.id, selected) },
+                    onOpenBulkCategory = { onOpenBulkCategory(bill.id) },
                     onToggleItem = { itemId -> onToggleItem(bill.id, itemId) },
                     onEditItem = { item -> onEditItem(bill.id, item) },
                     onRemoveItem = { itemId -> onRemoveItem(bill.id, itemId) },

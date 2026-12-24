@@ -25,6 +25,8 @@ data class BillScanContext(
     val categories: List<String>,
     val knownItemNames: List<String>,
     val model: GeminiScanModel,
+    val aliases: Map<String, String> = emptyMap(),
+    val catalogCategories: Map<String, String> = emptyMap(),
 )
 
 data class RawBillItem(
@@ -56,6 +58,8 @@ data class ExtractedBillItem(
     val unit: String?,
     val category: String,
     val isPossibleDuplicate: Boolean = false,
+    val rawName: String = name,
+    val matchedAliasFrom: String? = null,
 )
 
 data class ExtractedBill(

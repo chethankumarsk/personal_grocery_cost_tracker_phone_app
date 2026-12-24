@@ -40,6 +40,9 @@ interface ExpenseRepository {
     /** Category of the most recent purchase matching [name], or null if not in the catalog. */
     suspend fun latestCategoryFor(name: String): String?
 
+    /** Price in paise of the most recent purchase matching [name], or null if not in the catalog. */
+    suspend fun latestPriceFor(name: String): Long? = null
+
     /** Every recorded purchase of one item, newest first, with derived stats. */
     fun observePriceHistory(name: String, limit: Int = 500): Flow<PriceHistory>
 

@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -241,13 +242,12 @@ fun ShoppingListScreen(
                                 text = item.name,
                                 style = MaterialTheme.typography.bodyLarge,
                             )
-                            item.amountPaise?.let { paise ->
-                                Text(
-                                    text = Money.format(paise),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Text(
+                                text = item.amountPaise?.let(Money::format)
+                                    ?: stringResource(R.string.shopping_tap_to_add_price),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         IconButton(onClick = { onDelete(item.id) }) {
                             Icon(
@@ -264,6 +264,9 @@ fun ShoppingListScreen(
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
 
+            val checkedPriced = items.filter { it.isChecked && (it.amountPaise ?: 0L) > 0L }
+            val checkedPricedTotal = checkedPriced.sumOf { it.amountPaise ?: 0L }
+
             Button(
                 onClick = onAddChecked,
                 enabled = items.any { it.isChecked },
@@ -271,7 +274,18 @@ fun ShoppingListScreen(
                     .fillMaxWidth()
                     .testTag("shopping_add_checked"),
             ) {
-                Text(stringResource(R.string.shopping_add_checked))
+                Text(
+                    if (checkedPriced.isNotEmpty()) {
+                        pluralStringResource(
+                            R.plurals.shopping_add_checked_with_total,
+                            checkedPriced.size,
+                            checkedPriced.size,
+                            Money.format(checkedPricedTotal),
+                        )
+                    } else {
+                        stringResource(R.string.shopping_add_checked)
+                    },
+                )
             }
             Text(
                 text = stringResource(R.string.shopping_add_checked_hint),

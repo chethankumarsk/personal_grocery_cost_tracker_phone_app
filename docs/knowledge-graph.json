@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-23",
+  "generated": "2026-12-24",
   "project": {
     "name": "Grocery Ledger",
     "package": "dev.groceryledger",
-    "version": "1.7.0",
-    "version_code": 15,
-    "status": "v1 + categories + filter/totals (% share) + price history (Total/per-unit) + item search + budget + unit price + editable shopping list + widget + in-app update + Room v5 + R8 + CI + opt-in bill & Blinkit order scanner implemented (1.7.0); physical-device QA pending",
+    "version": "1.8.0",
+    "version_code": 16,
+    "status": "1.8.0 published (Room v6: item_aliases, quick-list/voice multi-item entry, review bulk helpers + retry, widget Scan bill, launcher shortcuts, and shopping-list auto-filled catalog prices); physical-device QA pending",
     "repository": "https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app",
     "min_sdk": 26,
     "target_sdk": 36,
@@ -18,7 +18,7 @@
       "DataStore",
       "Coroutines"
     ],
-    "last_verified": "194 JVM tests (32 suites) + 9 instrumentation tests + 10 AVD tests (3 suites); lint 0 errors (28 warnings); R8 release APK ~1.90 MB (+107 KB over 1.6.0 ~1.79 MB); CI active"
+    "last_verified": "1.8.0: 225 JVM tests (34 suites / 33 files) + 11 instrumentation (incl. 5->6 and 1->6 migrations) + 10 AVD tests (3 suites), lint 0 errors (29 warnings), R8 release APK ~1.93 MB, CI active"
   },
   "read_order": [
     "AGENTS.md",
@@ -49,7 +49,7 @@
       "label": "MainActivity",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/MainActivity.kt",
-      "summary": "Single activity (launchMode=singleTop); enables edge-to-edge, hosts the Compose tree, and extracts ACTION_SEND/ACTION_SEND_MULTIPLE bill URIs (clearing extras/clipData)."
+      "summary": "Single activity (launchMode=singleTop); enables edge-to-edge, hosts the Compose tree, consumes static launcher/widget actions (QUICK_ADD, OPEN_BILL_SCAN, OPEN_SHOPPING_LIST), and extracts ACTION_SEND/ACTION_SEND_MULTIPLE bill URIs (clearing extras/clipData)."
     },
     {
       "id": "app.container",
@@ -57,7 +57,7 @@
       "label": "AppContainer",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/AppContainer.kt",
-      "summary": "Manual dependency wiring for Room, repositories, settings, backup, update checker, Gemini keystore, media preprocessor, and bill scanner."
+      "summary": "Manual dependency wiring for Room (MIGRATION_1_2..MIGRATION_5_6), repositories (incl. itemAliasRepository), settings, backup, update checker, Gemini keystore, media preprocessor, and bill scanner."
     },
     {
       "id": "vm.main",
@@ -65,7 +65,7 @@
       "label": "MainViewModel",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/MainViewModel.kt",
-      "summary": "Owns selected date/month, category filter, totals, day sheet, editor (focusRequestId, restored fields), autocomplete, recent-item chips, item search, shopping suggestions, and snackbar events. Delegates update, backup, and bill-scan flows to UpdateCoordinator, BackupCoordinator, and ScanCoordinator."
+      "summary": "Owns selected date/month, category filter, totals, day sheet, editor (focusRequestId, restored fields), autocomplete, recent-item chips, item search, shopping suggestions & latestPriceFor auto-fill, clearLearnedAliases/deleteAllData alias cleanup, and snackbar events. Delegates update, backup, and bill-scan/quick-list/alias flows to UpdateCoordinator, BackupCoordinator, and ScanCoordinator."
     },
     {
       "id": "ui.root",
@@ -73,7 +73,7 @@
       "label": "GroceryLedgerApp composable",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/GroceryLedgerApp.kt",
-      "summary": "Theme, typed AppScreen navigation (Calendar, ShoppingList, Settings, Search), shared navigateBackToCalendar(), testTagsAsResourceId = true, lifecycle refresh, snackbar events, sharedBillUris handoff, and BillScanScreen/PriceHistorySheet overlays."
+      "summary": "Theme, typed AppScreen navigation (Calendar, ShoppingList, Settings, Search), shared navigateBackToCalendar(), testTagsAsResourceId = true, lifecycle refresh, snackbar events, quickAdd/openBillScan/openShoppingList shortcut requests, sharedBillUris handoff, and BillScanScreen/PriceHistorySheet overlays."
     },
     {
       "id": "ui.calendar",
@@ -105,7 +105,7 @@
       "label": "ShoppingListScreen",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/shopping/ShoppingListScreen.kt",
-      "summary": "Editable scratch shopping list: add/edit item dialog (usePlatformDefaultWidth = false), catalog autocomplete chips, check off, delete, clear confirmation, and convert checked items to today's entries."
+      "summary": "Editable scratch shopping list: add/edit item dialog (usePlatformDefaultWidth = false), catalog autocomplete chips, auto-filled last paid catalog prices (on add/check-off) with muted 'Tap to add price' hint, check off, delete, clear confirmation, and checked count + total on Add checked CTA."
     },
     {
       "id": "ui.entry-sheet",
@@ -121,7 +121,7 @@
       "label": "SettingsScreen",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/settings/SettingsScreen.kt",
-      "summary": "Week start, theme, monthly budget, category rename/delete, Bill scanning (AI) section (masked Gemini key, Test/Remove key, model chips), CSV export/import, delete all, update check, about, and delegates dialog UI to SettingsDialogs and UpdateDialogs."
+      "summary": "Week start, theme, monthly budget, category rename/delete, Bill scanning (AI) section (masked Gemini key, Test/Remove key, model chips, learned item names count + Clear learned names), CSV export/import, delete all, update check, about, and delegates dialog UI to SettingsDialogs and UpdateDialogs."
     },
     {
       "id": "ui.theme",
@@ -177,7 +177,7 @@
       "label": "Repository interfaces",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/domain/repository",
-      "summary": "ExpenseRepository (incl. observeCatalogItems, latestCategoryFor), ShoppingListRepository (incl. updateItem), and SettingsRepository contracts."
+      "summary": "ExpenseRepository (incl. observeCatalogItems, latestCategoryFor, latestPriceFor), ShoppingListRepository (incl. updateItem), ItemAliasRepository, and SettingsRepository contracts."
     },
     {
       "id": "data.local",
@@ -185,7 +185,7 @@
       "label": "Room storage and offline repositories",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/data/local",
-      "summary": "Room schema v5 (5.json exported, additive MIGRATION_4_5), composite indices on expenses, entriesForDate & transactional addBatch, canonical Locale.ROOT categories, positive-amount enforcement, idempotent insertIgnore/insertAllIgnore, shopping list CRUD, undo restore, single-pass catalog rebuild, and clear-all."
+      "summary": "Room schema v6 (6.json exported, additive MIGRATION_5_6 adding item_aliases), composite indices on expenses, entriesForDate & transactional addBatch, canonical Locale.ROOT categories, positive-amount enforcement, idempotent insertIgnore/insertAllIgnore, shopping list CRUD, findLastPrice, undo restore, single-pass catalog rebuild, and clear-all."
     },
     {
       "id": "data.catalog",
@@ -361,7 +361,7 @@
       "label": "SHOP requirements",
       "status": "done",
       "path": "REQUIREMENTS.md",
-      "summary": "SHOP-1..4 implemented: device-only list, add/check/delete/clear, checked priced items become today's entries."
+      "summary": "SHOP-1..5 implemented: device-only editable shopping list with autocomplete, clear confirmation, atomic conversion, auto-filled last paid catalog prices (latestPriceFor on add/check-off), muted 'Tap to add price' hint, and checked priced count + total on Add checked CTA."
     },
     {
       "id": "req.widget",
@@ -369,7 +369,7 @@
       "label": "WIDGET requirements",
       "status": "done",
       "path": "REQUIREMENTS.md",
-      "summary": "WIDGET-1..3 implemented: today total plus quick-add action, refresh on app pause and every 30 minutes."
+      "summary": "WIDGET-1..4 implemented: home-screen widget with today's total, Add item and Scan bill buttons, plus static launcher shortcuts (res/xml/shortcuts.xml: Scan bill, Add item, Shopping list)."
     },
     {
       "id": "req.totals",
@@ -417,7 +417,7 @@
       "label": "MNT requirements",
       "status": "done",
       "path": "REQUIREMENTS.md",
-      "summary": "Layers (coordinators, extracted dialogs, AppScreen), docs, Room v5/CSV v3, signing, R8 release shrinking, migration tests (1->2..4->5, 1->5), and GitHub Actions CI active."
+      "summary": "Layers (coordinators, extracted dialogs, AppScreen), docs, Room v6 / CSV v3, signing, R8 release shrinking, migration tests (1->2..5->6, 1->5, 1->6), and GitHub Actions CI active."
     },
     {
       "id": "decision.single-module",
@@ -457,7 +457,7 @@
       "label": "JVM and instrumentation test suite",
       "status": "done",
       "path": "app/src/test + app/src/androidTest",
-      "summary": "194 JVM tests across 32 suites (incl. 42 new bill-scan unit/Compose tests) plus 9 instrumentation tests (Room migrations 1->2, 2->3, 3->4, 4->5, 1->5 and ApkVerifierTest)."
+      "summary": "225 JVM tests (34 suites / 33 files, incl. QuickListParserTest & ItemAliasRepositoryTest) + 11 instrumentation (migrations 1->2..5->6, 1->5, 1->6 + ApkVerifierTest)."
     },
     {
       "id": "doc.price-history-design",
@@ -523,7 +523,7 @@
       "label": "GitHub Releases API/page",
       "status": "done",
       "path": "https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app/releases",
-      "summary": "Update source. Latest published release is v1.7.0 (versionCode 15) with signed APK asset and .sha256."
+      "summary": "Update source. Latest published release is v1.8.0 (versionCode 16) with signed APK asset and .sha256."
     },
     {
       "id": "status.v1",
@@ -606,7 +606,7 @@
       "label": "Shopping list",
       "status": "done",
       "path": "ui/shopping + domain/shopping + data/local",
-      "summary": "Device-only editable list with optional amounts, catalog autocomplete chips, and clear confirmation; checked priced items convert atomically into today's entries (inheriting latest category) and leave the list. Added in schema v4."
+      "summary": "Device-only editable list with optional amounts, catalog autocomplete chips, auto-filled last paid prices (latestPriceFor on add/check-off, muted 'Tap to add price' hint, checked count + total CTA), and clear confirmation; checked priced items convert atomically into today's entries (inheriting latest category) and leave the list. Added in schema v4."
     },
     {
       "id": "feature.widget",
@@ -614,7 +614,7 @@
       "label": "Home-screen widget",
       "status": "done",
       "path": "widget + MainActivity",
-      "summary": "Today's total plus a one-tap add action that opens the add form; refreshes on app pause and every 30 minutes."
+      "summary": "Today's total plus one-tap Add item and Scan bill buttons opening the app directly; refreshes on app pause and every 30 minutes."
     },
     {
       "id": "future.widget",
@@ -708,7 +708,7 @@
       "label": "GroceryWidgetProvider",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/widget/GroceryWidgetProvider.kt",
-      "summary": "Home-screen widget showing today's total with try/finally pendingResult.finish() and light/dark green palette resources."
+      "summary": "Home-screen widget showing today's total with Add item and Scan bill pending intents, try/finally pendingResult.finish(), and light/dark green palette resources."
     },
     {
       "id": "domain.budget",
@@ -764,7 +764,7 @@
       "label": "Bill scan domain models and normalizer",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/domain/scan",
-      "summary": "Pure Kotlin BillMediaPayload, BillScanContext, BillScanner interface, BillScanNormalizer (strict ISO/Indian dates, future clamping, fee-line stripping, duplicate marking, quantity/category normalization), and result/failure types. Zero Android/org.json imports."
+      "summary": "Pure Kotlin BillMediaPayload, BillScanContext (incl. aliases & catalogCategories), BillScanner (incl. extractFromText), BillScanNormalizer (strict ISO/Indian dates, future clamping, fee-line stripping, alias rewrite + catalog category inheritance, duplicate marking, quantity/category normalization), QuickListParser, and result/failure types. Zero Android/org.json imports."
     },
     {
       "id": "data.scan",
@@ -772,7 +772,7 @@
       "label": "Gemini bill scanner, keystore, and media preprocessor",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/data/scan",
-      "summary": "GeminiBillScanner (POST /v1/interactions with store: false, GET /v1/models/gemini-helium for manual Test key), GeminiBillJson, GeminiKeyStore (AndroidKeyStore AES-256-GCM gemini_key.enc outside datastore/ backup allowlist), and BillMediaPreprocessor (EXIF/2048px JPEG, 10 MB PDF %PDF- check, immediate scan_tmp cleanup)."
+      "summary": "GeminiBillScanner (POST /v1/interactions with store: false for extractBill and extractFromText; GET /v1/models/gemini-helium for manual Test key), GeminiBillJson (incl. buildTextExtractRequestBody), GeminiKeyStore (AndroidKeyStore AES-256-GCM gemini_key.enc outside datastore/ backup allowlist), and BillMediaPreprocessor (EXIF/2048px JPEG, 10 MB PDF %PDF- check, immediate scan_tmp cleanup)."
     },
     {
       "id": "ui.scan-coordinator",
@@ -780,7 +780,7 @@
       "label": "ScanCoordinator",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/ScanCoordinator.kt",
-      "summary": "Manages ScanUiState, camera batch temp files with immediate finally/NonCancellable cleanup, sequential extraction, duplicate marking, atomic addBatch save, maskedKey, and KeyTestState."
+      "summary": "Manages ScanUiState (incl. QuickList), camera batch temp files with immediate finally/NonCancellable cleanup, sequential extraction, offline/AI quick-list parsing, alias loading/learning/clearing, bulk Select/Unselect all & Set category, duplicate marking, atomic addBatch save, maskedKey, and KeyTestState."
     },
     {
       "id": "ui.scan-screen",
@@ -788,7 +788,7 @@
       "label": "BillScanScreen",
       "status": "done",
       "path": "app/src/main/java/dev/groceryledger/ui/scan/BillScanScreen.kt",
-      "summary": "Source picker, camera batch capture, OpenMultipleDocuments picker, progress view, error mapping, and Review flow (BillReviewComponents: bill cards, date picker, item edit/add dialog, mismatch warning, duplicate badge, discard prompt)."
+      "summary": "Source picker, Quick list / Voice entry (offline + optional AI), camera batch capture, OpenMultipleDocuments picker, progress view, error mapping with Try again button, and Review flow (BillReviewComponents: bill cards, date picker, Select all/Unselect all, BulkCategoryPickerDialog, alias matched caption, item edit/add dialog, mismatch warning, duplicate badge, discard prompt)."
     },
     {
       "id": "feature.bill-scan",
@@ -812,7 +812,7 @@
       "label": "SCAN requirements",
       "status": "done",
       "path": "REQUIREMENTS.md",
-      "summary": "SCAN-1..SCAN-8 implemented (1.7.0): opt-in Gemini v1/interactions (store: false), BYO Keystore-encrypted key excluded from backups, Share Sheet + camera/picker batch, Indian dates & fee filtering, review with duplicate detection & atomic save, immediate temp cleanup."
+      "summary": "SCAN-1..SCAN-12 implemented: Bill & Blinkit scanner, Quick-list/Voice (offline + optional extractFromText), Room v6 learned item aliases (MIGRATION_5_6, Settings count & Clear), Review bulk helpers (Select/Unselect all, Set category), and Try again on failed scans."
     },
     {
       "id": "external.gemini-api",
@@ -821,6 +821,46 @@
       "status": "done",
       "path": "https://generativelanguage.googleapis.com",
       "summary": "User-initiated POST /v1/interactions (store: false) with user-supplied API key, and GET /v1/models/gemini-helium for manual Test key only."
+    },
+    {
+      "id": "domain.quick-list",
+      "type": "module",
+      "label": "QuickListParser",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/domain/scan/QuickListParser.kt",
+      "summary": "Pure Kotlin offline parser for multi-item pasted or dictated notes (lines, semicolons, commas preserving thousands separators, bullets/numbering, leading/trailing INR prices, numeric and half/quarter word quantities + units) returning RawBillItem list and unparsedLines."
+    },
+    {
+      "id": "data.aliases",
+      "type": "module",
+      "label": "OfflineItemAliasRepository & item_aliases",
+      "status": "done",
+      "path": "app/src/main/java/dev/groceryledger/data/local/OfflineItemAliasRepository.kt",
+      "summary": "Room schema v6 table (MIGRATION_5_6) and repository storing user-confirmed normalized raw-name to canonical-name mappings locally; supports observeCount, getAll, saveAliases, and clearAll."
+    },
+    {
+      "id": "feature.quick-list",
+      "type": "feature",
+      "label": "Quick-list / Voice multi-item entry",
+      "status": "done",
+      "path": "domain/scan/QuickListParser.kt + ui/scan/BillScanScreen.kt",
+      "summary": "Offline multi-item text/dictation parser (plus optional Gemini extractFromText) flowing into the existing BillScanScreen Review UI; works without an API key, and keyboard mic requires no extra permissions."
+    },
+    {
+      "id": "feature.item-aliases",
+      "type": "feature",
+      "label": "Learned item aliases & review bulk helpers",
+      "status": "done",
+      "path": "data/local/OfflineItemAliasRepository.kt + domain/scan/BillScanNormalizer.kt + ui/scan/BillReviewComponents.kt",
+      "summary": "Room v6 learned item aliases (auto-rewrite + catalog category inheritance, auto-learn on save, Settings count & Clear learned names, cleared on Delete all data), Bill Review Select all/Unselect all and bulk Set category, and Try again on failed scans."
+    },
+    {
+      "id": "feature.launcher-shortcuts",
+      "type": "feature",
+      "label": "Static launcher shortcuts",
+      "status": "done",
+      "path": "app/src/main/res/xml/shortcuts.xml",
+      "summary": "Static app-icon shortcuts (Scan bill, Add item, Shopping list) wired through MainActivity -> GroceryLedgerApp."
     }
   ],
   "edges": [
@@ -1708,6 +1748,146 @@
       "from": "app.container",
       "to": "data.scan",
       "type": "wires"
+    },
+    {
+      "from": "app.container",
+      "to": "data.aliases",
+      "type": "wires"
+    },
+    {
+      "from": "data.aliases",
+      "to": "data.local",
+      "type": "stored_in"
+    },
+    {
+      "from": "data.aliases",
+      "to": "domain.repositories",
+      "type": "implements"
+    },
+    {
+      "from": "domain.quick-list",
+      "to": "domain.scan",
+      "type": "produces"
+    },
+    {
+      "from": "domain.quick-list",
+      "to": "domain.money",
+      "type": "uses"
+    },
+    {
+      "from": "domain.quick-list",
+      "to": "domain.units",
+      "type": "uses"
+    },
+    {
+      "from": "feature.quick-list",
+      "to": "domain.quick-list",
+      "type": "implemented_by"
+    },
+    {
+      "from": "feature.quick-list",
+      "to": "data.scan",
+      "type": "optionally_uses"
+    },
+    {
+      "from": "feature.quick-list",
+      "to": "ui.scan-coordinator",
+      "type": "implemented_by"
+    },
+    {
+      "from": "feature.quick-list",
+      "to": "ui.scan-screen",
+      "type": "surfaces_in"
+    },
+    {
+      "from": "feature.quick-list",
+      "to": "feature.bill-scan",
+      "type": "reuses"
+    },
+    {
+      "from": "feature.quick-list",
+      "to": "req.bill-scan",
+      "type": "implements"
+    },
+    {
+      "from": "feature.quick-list",
+      "to": "test.unit",
+      "type": "tested_by"
+    },
+    {
+      "from": "feature.item-aliases",
+      "to": "data.aliases",
+      "type": "implemented_by"
+    },
+    {
+      "from": "feature.item-aliases",
+      "to": "domain.scan",
+      "type": "depends_on"
+    },
+    {
+      "from": "feature.item-aliases",
+      "to": "ui.scan-coordinator",
+      "type": "implemented_by"
+    },
+    {
+      "from": "feature.item-aliases",
+      "to": "ui.scan-screen",
+      "type": "surfaces_in"
+    },
+    {
+      "from": "feature.item-aliases",
+      "to": "ui.settings",
+      "type": "surfaces_in"
+    },
+    {
+      "from": "feature.item-aliases",
+      "to": "req.bill-scan",
+      "type": "implements"
+    },
+    {
+      "from": "feature.item-aliases",
+      "to": "test.unit",
+      "type": "tested_by"
+    },
+    {
+      "from": "feature.launcher-shortcuts",
+      "to": "entry.activity",
+      "type": "routes_through"
+    },
+    {
+      "from": "feature.launcher-shortcuts",
+      "to": "ui.root",
+      "type": "opens"
+    },
+    {
+      "from": "feature.launcher-shortcuts",
+      "to": "ui.scan-screen",
+      "type": "opens"
+    },
+    {
+      "from": "feature.launcher-shortcuts",
+      "to": "ui.shopping-screen",
+      "type": "opens"
+    },
+    {
+      "from": "feature.launcher-shortcuts",
+      "to": "req.widget",
+      "type": "implements"
+    },
+    {
+      "from": "ui.widget",
+      "to": "entry.activity",
+      "type": "opens"
+    },
+    {
+      "from": "test.unit",
+      "to": "domain.quick-list",
+      "type": "tests"
+    },
+    {
+      "from": "test.unit",
+      "to": "data.aliases",
+      "type": "tests"
     }
   ]
 }

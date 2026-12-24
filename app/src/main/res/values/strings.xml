@@ -102,8 +102,13 @@
     <string name="shopping_clear_message">This removes all items from your shopping list. This cannot be undone.</string>
     <string name="shopping_clear_confirm">Clear</string>
     <string name="shopping_tap_to_edit">Edit %1$s</string>
+    <string name="shopping_tap_to_add_price">Tap to add price</string>
     <string name="shopping_suggestions">Suggestions</string>
 
+    <plurals name="shopping_add_checked_with_total">
+        <item quantity="one">Add %1$d checked to today (%2$s)</item>
+        <item quantity="other">Add %1$d checked to today (%2$s)</item>
+    </plurals>
     <plurals name="shopping_added_entries">
         <item quantity="one">Added %d item to today.</item>
         <item quantity="other">Added %d items to today.</item>
@@ -111,7 +116,16 @@
     <string name="widget_today_total">Today %1$s</string>
     <string name="widget_today_total_empty">Today ₹0</string>
     <string name="widget_add_item">Add item</string>
+    <string name="widget_scan_bill">Scan bill</string>
+    <string name="widget_add_description">Add a grocery item</string>
+    <string name="widget_scan_description">Scan a bill or Blinkit order</string>
     <string name="widget_description">Today\'s spending with a quick add button</string>
+    <string name="shortcut_scan_bill_short">Scan bill</string>
+    <string name="shortcut_scan_bill_long">Scan bill or Blinkit order</string>
+    <string name="shortcut_add_item_short">Add item</string>
+    <string name="shortcut_add_item_long">Add a grocery item</string>
+    <string name="shortcut_shopping_list_short">Shopping list</string>
+    <string name="shortcut_shopping_list_long">Open shopping list</string>
     <string name="price_history">Price history</string>
     <string name="price_history_for">Price history for %1$s</string>
     <string name="price_history_empty">No purchases recorded for this item.</string>
@@ -208,7 +222,7 @@
 
     <string name="delete_all_data">Delete all data</string>
     <string name="delete_all_title">Delete all data?</string>
-    <string name="delete_all_message">This permanently deletes every entry and suggestion history. Your categories and shopping list are kept. Export a backup first if you may need it. This cannot be undone.</string>
+    <string name="delete_all_message">This permanently deletes every entry, suggestion history, and learned item names. Your categories and shopping list are kept. Export a backup first if you may need it. This cannot be undone.</string>
     <string name="delete_all_confirm">Delete everything</string>
     <string name="export_first">Export backup first</string>
     <string name="delete_all_success">All data deleted.</string>
@@ -276,9 +290,19 @@
     <string name="scan_take_photo">Take bill photo</string>
     <string name="scan_pick_files">Pick photos or PDFs</string>
     <string name="scan_setup_key_title">Gemini API key needed</string>
-    <string name="scan_setup_key_message">Add your Gemini API key in Settings to extract items from bills and Blinkit orders.</string>
+    <string name="scan_setup_key_message">Add your Gemini API key in Settings to extract items from bills and Blinkit orders. Quick list works offline without a key.</string>
     <string name="scan_open_settings">Open Settings</string>
     <string name="scan_camera_unavailable">Could not open the camera app.</string>
+    <string name="scan_quick_list">Quick list / Voice</string>
+    <string name="scan_quick_list_caption">Type or dictate items like: Milk 60, onions 1 kg 45</string>
+    <string name="quick_list_title">Quick list / Voice</string>
+    <string name="quick_list_input_label">Items and prices</string>
+    <string name="quick_list_input_placeholder">Milk 60, onions 1 kg 45, coriander 10</string>
+    <string name="quick_list_voice_hint">Use your keyboard mic to dictate, or type one item per line or separated by commas.</string>
+    <string name="quick_list_parse_offline">Review items</string>
+    <string name="quick_list_parse_ai">Parse with AI</string>
+    <string name="quick_list_parsing_ai">Parsing…</string>
+    <string name="quick_list_parse_empty">No items with prices found. Try: Milk 60, onions 1 kg 45</string>
 
     <string name="scan_batch_title">Bill photos ready</string>
     <plurals name="scan_batch_count">
@@ -299,6 +323,12 @@
     <string name="scan_date_clamped">Future date adjusted to today</string>
     <string name="scan_fees_ignored">Ignored fees: %1$s</string>
     <string name="scan_possible_duplicate">Possible duplicate</string>
+    <string name="scan_alias_matched">Matched from “%1$s”</string>
+    <string name="scan_select_all">Select all</string>
+    <string name="scan_unselect_all">Unselect all</string>
+    <string name="scan_set_category">Set category</string>
+    <string name="scan_bulk_category_title">Set category for items</string>
+    <string name="scan_bulk_category_selected_hint">Applies to selected items, or all items if none are selected.</string>
     <string name="scan_add_item">Add item</string>
     <string name="scan_edit_item">Edit extracted item</string>
     <plurals name="scan_save_count">
@@ -354,4 +384,12 @@
     <string name="gemini_model_helium">Gemini Helium</string>
     <string name="gemini_model_flash_lite">Gemini 3.5 Flash-Lite</string>
     <string name="gemini_model_description">Helium gives higher accuracy on dense Indian receipts; Flash-Lite is faster and cheaper.</string>
+    <string name="learned_names_label">Learned item names</string>
+    <string name="learned_names_empty">No learned names yet. Rename an item while reviewing a scan or quick list to remember it next time.</string>
+    <plurals name="learned_names_count">
+        <item quantity="one">%d learned name</item>
+        <item quantity="other">%d learned names</item>
+    </plurals>
+    <string name="clear_learned_names">Clear learned names</string>
+    <string name="aliases_cleared">Learned names cleared.</string>
 </resources>

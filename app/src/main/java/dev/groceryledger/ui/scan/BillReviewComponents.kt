@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -121,12 +123,15 @@ internal fun AmberBadge(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReviewedBillCard(
     bill: ReviewedBill,
     billIndex: Int,
     isSaving: Boolean,
     onPickDate: () -> Unit,
+    onSetAllSelected: (selected: Boolean) -> Unit,
+    onOpenBulkCategory: () -> Unit,
     onToggleItem: (itemId: Long) -> Unit,
     onEditItem: (item: ReviewedBillItem) -> Unit,
     onRemoveItem: (itemId: Long) -> Unit,
@@ -242,6 +247,42 @@ internal fun ReviewedBillCard(
                 printedTotalPaise = bill.printedTotalPaise,
                 isLargeFont = isLargeFont,
             )
+
+            if (bill.items.isNotEmpty()) {
+                val allSelected = bill.items.all { it.isSelected }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TextButton(
+                        onClick = { onSetAllSelected(!allSelected) },
+                        enabled = !isSaving,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("scan_select_all_${bill.id}"),
+                    ) {
+                        Text(
+                            stringResource(
+                                if (allSelected) {
+                                    R.string.scan_unselect_all
+                                } else {
+                                    R.string.scan_select_all
+                                },
+                            ),
+                        )
+                    }
+                    TextButton(
+                        onClick = onOpenBulkCategory,
+                        enabled = !isSaving,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("scan_bulk_category_${bill.id}"),
+                    ) {
+                        Text(stringResource(R.string.scan_set_category))
+                    }
+                }
+            }
 
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
@@ -397,6 +438,14 @@ private fun ReviewedBillItemRow(
                     text = metadata,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!item.matchedAliasFrom.isNullOrBlank()) {
+                Text(
+                    text = stringResource(R.string.scan_alias_matched, item.matchedAliasFrom),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("scan_alias_caption_${item.id}"),
                 )
             }
             if (item.isPossibleDuplicate) {
@@ -768,6 +817,75 @@ internal fun BillItemEditDialog(
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("scan_item_dialog_cancel"),
+            ) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BulkCategoryPickerDialog(
+    categories: List<String>,
+    onSelectCategory: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val allCategories = remember(categories) {
+        buildList {
+            add(Categories.UNCATEGORIZED)
+            categories.filter { it != Categories.UNCATEGORIZED }.forEach(::add)
+        }.distinct()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .padding(horizontal = 24.dp)
+            .widthIn(max = 560.dp),
+        title = { Text(stringResource(R.string.scan_bulk_category_title)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.scan_bulk_category_selected_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    allCategories.forEach { category ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onSelectCategory(category) },
+                            label = {
+                                Text(
+                                    if (category == Categories.UNCATEGORIZED) {
+                                        stringResource(R.string.category_uncategorized)
+                                    } else {
+                                        category
+                                    },
+                                )
+                            },
+                            modifier = Modifier.testTag("scan_bulk_category_chip_$category"),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("scan_bulk_category_cancel"),
             ) {
                 Text(stringResource(R.string.cancel))
             }

@@ -323,6 +323,131 @@ class GeminiBillScannerTest {
     }
 
     @Test
+    fun extractsFromTextWithoutMediaBlockAndNormalizesResponse() = runBlocking {
+        nextStatus = 200
+        nextBody = wrapModelJson(
+            """
+            {
+              "date": "2026-10-28",
+              "store_name": "Local Mart",
+              "printed_total_inr": "94",
+              "ignored_fees_note": "",
+              "items": [
+                {
+                  "name": "Milk",
+                  "amount_inr": "60",
+                  "quantity": "1",
+                  "unit": "L",
+                  "category": "Dairy & Eggs"
+                },
+                {
+                  "name": "Coriander",
+                  "amount_inr": "10"
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        val scanner = GeminiBillScanner(baseUrl = baseUrl, keyProvider = { "text-key" })
+        val result = scanner.extractFromText(
+            "Yesterday at Local Mart bought milk 1L for 60 and coriander 10",
+            context,
+        )
+
+        assertEquals("POST", lastMethod.get())
+        assertEquals("/v1/interactions", lastPath.get())
+        assertNull(lastQuery.get())
+        assertEquals("text-key", lastApiKey.get())
+        assertEquals("application/json", lastContentType.get())
+
+        val reqJson = JSONObject(lastRequestBody.get()!!)
+        assertEquals("gemini-helium", reqJson.getString("model"))
+        assertEquals(false, reqJson.getBoolean("store"))
+        assertTrue(reqJson.getString("system_instruction").contains("yesterday"))
+
+        val input = reqJson.getJSONArray("input")
+        assertEquals(1, input.length())
+        val textBlock = input.getJSONObject(0)
+        assertEquals("text", textBlock.getString("type"))
+        val prompt = textBlock.getString("text")
+        assertTrue(prompt.contains("2026-10-29"))
+        assertTrue(prompt.contains("Dairy & Eggs"))
+        assertTrue(prompt.contains("Item 100"))
+        assertTrue(!prompt.contains("Item 101"))
+        assertTrue(prompt.contains("Yesterday at Local Mart bought milk 1L for 60 and coriander 10"))
+
+        val format = reqJson.getJSONObject("response_format")
+        assertEquals("text", format.getString("type"))
+        assertEquals("application/json", format.getString("mime_type"))
+        val schema = format.getJSONObject("schema")
+        assertEquals("items", schema.getJSONArray("required").getString(0))
+        val itemSchema = schema.getJSONObject("properties").getJSONObject("items").getJSONObject("items")
+        val itemRequired = itemSchema.getJSONArray("required")
+        assertEquals("name", itemRequired.getString(0))
+        assertEquals("amount_inr", itemRequired.getString(1))
+
+        assertTrue(result is BillScanResult.Success)
+        val bill = (result as BillScanResult.Success).bill
+        assertEquals(LocalDate.of(2026, 10, 28), bill.date)
+        assertEquals(BillDateStatus.EXTRACTED, bill.dateStatus)
+        assertEquals("Local Mart", bill.storeName)
+        assertEquals(9_400L, bill.printedTotalPaise)
+        assertEquals(2, bill.items.size)
+        assertEquals("Milk", bill.items[0].name)
+        assertEquals(6_000L, bill.items[0].amountPaise)
+        assertEquals(1_000L, bill.items[0].quantityMilli)
+        assertEquals("L", bill.items[0].unit)
+        assertEquals("Dairy & Eggs", bill.items[0].category)
+        assertEquals("Coriander", bill.items[1].name)
+        assertEquals(1_000L, bill.items[1].amountPaise)
+        assertEquals(Categories.UNCATEGORIZED, bill.items[1].category)
+    }
+
+    @Test
+    fun extractFromTextRejectsBlankTextAndMissingKeyWithoutNetwork() = runBlocking {
+        val scannerNoKey = GeminiBillScanner(baseUrl = baseUrl, keyProvider = { "  " })
+        val blankResult = scannerNoKey.extractFromText("   \n\t ", context)
+        assertEquals(BillScanFailure.EMPTY_BILL, (blankResult as BillScanResult.Failure).reason)
+
+        val missingKeyResult = scannerNoKey.extractFromText("Milk 60", context)
+        assertEquals(BillScanFailure.MISSING_API_KEY, (missingKeyResult as BillScanResult.Failure).reason)
+        assertEquals(0, requestCount.get())
+    }
+
+    @Test
+    fun extractFromTextMapsHttpErrorsAndMalformedResponses() = runBlocking {
+        val scanner = GeminiBillScanner(baseUrl = baseUrl, keyProvider = { "k" })
+
+        val statusCases = listOf(
+            401 to BillScanFailure.INVALID_API_KEY,
+            403 to BillScanFailure.INVALID_API_KEY,
+            429 to BillScanFailure.RATE_LIMITED,
+            500 to BillScanFailure.SERVER,
+            503 to BillScanFailure.SERVER,
+        )
+        for ((status, expectedFailure) in statusCases) {
+            nextStatus = status
+            nextBody = """{"error":"boom"}"""
+            val result = scanner.extractFromText("Milk 60", context)
+            assertEquals("status=$status", expectedFailure, (result as BillScanResult.Failure).reason)
+        }
+
+        nextStatus = 200
+        nextBody = wrapModelJson("""{"items":[]}""")
+        assertEquals(
+            BillScanFailure.EMPTY_BILL,
+            (scanner.extractFromText("random note", context) as BillScanResult.Failure).reason,
+        )
+
+        nextBody = "not-json"
+        assertEquals(
+            BillScanFailure.UNREADABLE_RESPONSE,
+            (scanner.extractFromText("Milk 60", context) as BillScanResult.Failure).reason,
+        )
+    }
+
+    @Test
     fun mapsUnreachableServerToNetworkFailure() = runBlocking {
         val closedPort = ServerSocket(0).use { it.localPort }
         val scanner = GeminiBillScanner(
@@ -332,6 +457,9 @@ class GeminiBillScannerTest {
 
         val extractResult = scanner.extractBill(BillMediaPayload(byteArrayOf(1), "image/jpeg"), context)
         assertEquals(BillScanFailure.NETWORK, (extractResult as BillScanResult.Failure).reason)
+
+        val extractTextResult = scanner.extractFromText("Milk 60", context)
+        assertEquals(BillScanFailure.NETWORK, (extractTextResult as BillScanResult.Failure).reason)
 
         val checkResult = scanner.validateApiKey("k")
         assertEquals(ApiKeyCheckResult.Invalid(BillScanFailure.NETWORK), checkResult)

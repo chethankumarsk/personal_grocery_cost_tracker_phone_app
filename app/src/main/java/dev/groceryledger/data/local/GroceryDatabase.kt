@@ -13,8 +13,9 @@ import java.util.Locale
         ItemCatalogEntity::class,
         CategoryEntity::class,
         ShoppingItemEntity::class,
+        ItemAliasEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class GroceryDatabase : RoomDatabase() {
@@ -22,6 +23,7 @@ abstract class GroceryDatabase : RoomDatabase() {
     abstract fun itemCatalogDao(): ItemCatalogDao
     abstract fun categoryDao(): CategoryDao
     abstract fun shoppingListDao(): ShoppingListDao
+    abstract fun itemAliasDao(): ItemAliasDao
 
     companion object {
         const val NAME = "grocery-ledger.db"
@@ -139,6 +141,24 @@ abstract class GroceryDatabase : RoomDatabase() {
                             ORDER BY e.expense_date DESC, e.created_at DESC, e.id DESC
                             LIMIT 1
                         )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        /**
+         * v5 -> v6: stores user-confirmed item name aliases for bill and list imports.
+         * Additive only; existing data is untouched.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS item_aliases (
+                        raw_name_normalized TEXT NOT NULL PRIMARY KEY,
+                        canonical_name TEXT NOT NULL,
+                        updated_at INTEGER NOT NULL
+                    )
                     """.trimIndent(),
                 )
             }

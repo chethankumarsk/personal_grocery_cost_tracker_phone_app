@@ -43,6 +43,10 @@ fun GroceryLedgerApp(
     container: AppContainer,
     quickAddRequest: Boolean = false,
     onQuickAddHandled: () -> Unit = {},
+    openBillScanRequest: Boolean = false,
+    onOpenBillScanHandled: () -> Unit = {},
+    openShoppingListRequest: Boolean = false,
+    onOpenShoppingListHandled: () -> Unit = {},
     sharedBillUris: List<Uri> = emptyList(),
     onSharedBillsHandled: () -> Unit = {},
 ) {
@@ -57,6 +61,10 @@ fun GroceryLedgerApp(
             settings = settings,
             quickAddRequest = quickAddRequest,
             onQuickAddHandled = onQuickAddHandled,
+            openBillScanRequest = openBillScanRequest,
+            onOpenBillScanHandled = onOpenBillScanHandled,
+            openShoppingListRequest = openShoppingListRequest,
+            onOpenShoppingListHandled = onOpenShoppingListHandled,
             sharedBillUris = sharedBillUris,
             onSharedBillsHandled = onSharedBillsHandled,
         )
@@ -70,6 +78,10 @@ private fun AppContent(
     settings: dev.groceryledger.domain.model.AppSettings,
     quickAddRequest: Boolean,
     onQuickAddHandled: () -> Unit,
+    openBillScanRequest: Boolean,
+    onOpenBillScanHandled: () -> Unit,
+    openShoppingListRequest: Boolean,
+    onOpenShoppingListHandled: () -> Unit,
     sharedBillUris: List<Uri>,
     onSharedBillsHandled: () -> Unit,
 ) {
@@ -91,6 +103,7 @@ private fun AppContent(
     val scanState by viewModel.scanState.collectAsStateWithLifecycle()
     val maskedGeminiKey by viewModel.maskedGeminiKey.collectAsStateWithLifecycle()
     val geminiKeyTestState by viewModel.geminiKeyTestState.collectAsStateWithLifecycle()
+    val learnedAliasCount by viewModel.learnedAliasCount.collectAsStateWithLifecycle()
     val priceHistory by viewModel.priceHistory.collectAsStateWithLifecycle()
     val shoppingItems by viewModel.shoppingItems.collectAsStateWithLifecycle()
     val shoppingSuggestions by viewModel.shoppingSuggestions.collectAsStateWithLifecycle()
@@ -127,6 +140,31 @@ private fun AppContent(
             viewModel.closePriceHistory()
             viewModel.openAdd()
             onQuickAddHandled()
+        }
+    }
+
+    LaunchedEffect(openBillScanRequest) {
+        if (openBillScanRequest) {
+            viewModel.updateSearchQuery("")
+            viewModel.updateShoppingQuery("")
+            screenKey = AppScreen.Calendar.key
+            viewModel.closeEditor()
+            viewModel.closePriceHistory()
+            viewModel.closeDaySheet()
+            viewModel.openBillScan()
+            onOpenBillScanHandled()
+        }
+    }
+
+    LaunchedEffect(openShoppingListRequest) {
+        if (openShoppingListRequest) {
+            viewModel.dismissBillScan()
+            viewModel.closePriceHistory()
+            viewModel.closeEditor()
+            viewModel.closeDaySheet()
+            viewModel.updateSearchQuery("")
+            screenKey = AppScreen.ShoppingList.key
+            onOpenShoppingListHandled()
         }
     }
 
@@ -226,6 +264,8 @@ private fun AppContent(
                     onClearGeminiKey = viewModel::clearGeminiApiKey,
                     onTestGeminiKey = viewModel::testGeminiApiKey,
                     onScanModelChange = viewModel::setScanModel,
+                    learnedAliasCount = learnedAliasCount,
+                    onClearLearnedAliases = viewModel::clearLearnedAliases,
                 )
 
                 AppScreen.ShoppingList -> ShoppingListScreen(
@@ -324,6 +364,13 @@ private fun AppContent(
                 onUpdateBillDate = viewModel::updateScannedBillDate,
                 onSave = viewModel::saveReviewedBills,
                 onDismiss = viewModel::dismissBillScan,
+                onOpenQuickList = viewModel::openQuickList,
+                onQuickListTextChange = viewModel::updateQuickListText,
+                onParseQuickListOffline = viewModel::parseQuickListOffline,
+                onParseQuickListWithAi = viewModel::parseQuickListWithAi,
+                onSetAllItemsSelected = viewModel::setAllScannedItemsSelected,
+                onSetCategoryForBill = viewModel::setCategoryForScannedBill,
+                onTryAgain = viewModel::retryBillScan,
             )
         }
     }

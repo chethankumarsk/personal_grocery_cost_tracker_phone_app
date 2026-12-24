@@ -34,6 +34,7 @@ import dev.groceryledger.domain.model.WeekStart
 import dev.groceryledger.domain.money.Money
 import dev.groceryledger.domain.money.MoneyParseResult
 import dev.groceryledger.domain.repository.ExpenseRepository
+import dev.groceryledger.domain.repository.ItemAliasRepository
 import dev.groceryledger.domain.repository.SettingsRepository
 import dev.groceryledger.domain.repository.ShoppingListRepository
 import dev.groceryledger.domain.scan.BillScanner
@@ -75,6 +76,7 @@ class MainViewModel(
     geminiKeyStore: GeminiKeyStore? = null,
     billMediaPreprocessor: BillMediaPreprocessor? = null,
     billScanner: BillScanner? = null,
+    private val itemAliasRepository: ItemAliasRepository? = null,
 ) : ViewModel() {
 
     private val initialToday = dateProvider.today()
@@ -119,6 +121,8 @@ class MainViewModel(
         billMediaPreprocessor = billMediaPreprocessor,
         billScanner = billScanner,
         onEvent = { _events.emit(it) },
+        itemAliasRepository = itemAliasRepository,
+        selectedDateProvider = { _selectedDate.value },
     )
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
@@ -152,6 +156,7 @@ class MainViewModel(
     val scanState: StateFlow<ScanUiState> = scanCoordinator.scanState
     val maskedGeminiKey: StateFlow<String?> = scanCoordinator.maskedKey
     val geminiKeyTestState: StateFlow<KeyTestState> = scanCoordinator.keyTestState
+    val learnedAliasCount: StateFlow<Int> = scanCoordinator.learnedAliasCount
     val events = _events.asSharedFlow()
 
     /** Picker list; [Categories.UNCATEGORIZED] is prepended by the UI. */
@@ -636,7 +641,12 @@ class MainViewModel(
             return
         }
         viewModelScope.launch {
-            if (shoppingListRepository.add(name, parsedAmount) == null) {
+            val resolvedAmount = if (amountText.isBlank()) {
+                repository.latestPriceFor(name)
+            } else {
+                parsedAmount
+            }
+            if (shoppingListRepository.add(name, resolvedAmount) == null) {
                 _events.emit(UiEvent(uiText(R.string.shopping_invalid_name)))
             }
         }
@@ -664,7 +674,14 @@ class MainViewModel(
 
     fun toggleShoppingItem(item: ShoppingItem) {
         viewModelScope.launch {
-            shoppingListRepository.setChecked(item.id, !item.isChecked)
+            val nextChecked = !item.isChecked
+            if (nextChecked && item.amountPaise == null) {
+                val autoPrice = repository.latestPriceFor(item.name)
+                if (autoPrice != null) {
+                    shoppingListRepository.updateItem(item.id, item.name, autoPrice)
+                }
+            }
+            shoppingListRepository.setChecked(item.id, nextChecked)
         }
     }
 
@@ -764,6 +781,16 @@ class MainViewModel(
 
     fun openBillScan() = scanCoordinator.openSourcePicker()
 
+    fun retryBillScan() = scanCoordinator.openSourcePicker()
+
+    fun openQuickList() = scanCoordinator.openQuickList()
+
+    fun updateQuickListText(text: String) = scanCoordinator.updateQuickListText(text)
+
+    fun parseQuickListOffline() = scanCoordinator.parseQuickListOffline()
+
+    fun parseQuickListWithAi() = scanCoordinator.parseQuickListWithAi()
+
     fun prepareCameraCapture(): Uri? = scanCoordinator.prepareCameraCapture()
 
     fun onCameraPhotoCaptured(success: Boolean) = scanCoordinator.onCameraPhotoCaptured(success)
@@ -804,6 +831,12 @@ class MainViewModel(
     fun removeScannedItem(billId: Long, itemId: Long) =
         scanCoordinator.removeItem(billId, itemId)
 
+    fun setAllScannedItemsSelected(billId: Long, selected: Boolean) =
+        scanCoordinator.setAllItemsSelected(billId, selected)
+
+    fun setCategoryForScannedBill(billId: Long, category: String) =
+        scanCoordinator.setCategoryForBill(billId, category)
+
     fun updateScannedBillDate(billId: Long, date: LocalDate) =
         scanCoordinator.updateBillDate(billId, date)
 
@@ -819,6 +852,8 @@ class MainViewModel(
 
     fun setScanModel(model: GeminiScanModel) = scanCoordinator.setScanModel(model)
 
+    fun clearLearnedAliases() = scanCoordinator.clearLearnedAliases()
+
     override fun onCleared() {
         scanCoordinator.clear()
         super.onCleared()
@@ -828,6 +863,7 @@ class MainViewModel(
         viewModelScope.launch {
             try {
                 repository.clearAll()
+                itemAliasRepository?.clearAll()
                 setCategoryFilter(null)
                 clearPriceHistoryState()
                 _isDaySheetOpen.value = false
@@ -1054,6 +1090,7 @@ class MainViewModelFactory(
             geminiKeyStore = container.geminiKeyStore,
             billMediaPreprocessor = container.billMediaPreprocessor,
             billScanner = container.billScanner,
+            itemAliasRepository = container.itemAliasRepository,
         ) as T
     }
 }

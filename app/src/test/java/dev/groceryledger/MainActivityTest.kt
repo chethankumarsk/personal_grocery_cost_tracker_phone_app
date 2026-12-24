@@ -1,5 +1,7 @@
 package dev.groceryledger
 
+import android.content.Context
+import android.content.Intent
 import android.os.Looper
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
 import dev.groceryledger.domain.model.AppSettings
 import dev.groceryledger.domain.model.GeminiScanModel
 import dev.groceryledger.domain.scan.BillScanFailure
@@ -17,6 +20,8 @@ import dev.groceryledger.ui.KeyTestState
 import dev.groceryledger.ui.UpdateUiState
 import dev.groceryledger.ui.settings.SettingsScreen
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -41,6 +46,46 @@ class MainActivityTest {
             val activity = controller.get()
             shadowOf(Looper.getMainLooper()).idle()
             assertNotNull(activity)
+        } finally {
+            controller.pause().stop().destroy()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test
+    fun openBillScanActionOpensScanScreenAndClearsIntent() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_OPEN_BILL_SCAN
+        }
+        val controller = Robolectric.buildActivity(MainActivity::class.java, launchIntent).setup()
+        try {
+            val activity = controller.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(context.getString(R.string.scan_sheet_title)).assertExists()
+            assertNotEquals(MainActivity.ACTION_OPEN_BILL_SCAN, activity.intent.action)
+            assertFalse(activity.intent.hasExtra(MainActivity.EXTRA_OPEN_BILL_SCAN))
+        } finally {
+            controller.pause().stop().destroy()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test
+    fun openShoppingListActionOpensShoppingListScreenAndClearsIntent() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_OPEN_SHOPPING_LIST
+        }
+        val controller = Robolectric.buildActivity(MainActivity::class.java, launchIntent).setup()
+        try {
+            val activity = controller.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(context.getString(R.string.shopping_list)).assertExists()
+            assertNotEquals(MainActivity.ACTION_OPEN_SHOPPING_LIST, activity.intent.action)
+            assertFalse(activity.intent.hasExtra(MainActivity.EXTRA_OPEN_SHOPPING_LIST))
         } finally {
             controller.pause().stop().destroy()
             shadowOf(Looper.getMainLooper()).idle()

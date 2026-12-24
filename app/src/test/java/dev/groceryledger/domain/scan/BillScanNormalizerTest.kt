@@ -203,6 +203,94 @@ class BillScanNormalizerTest {
     }
 
     @Test
+    fun appliesAliasesPreservesRawNameAndHandlesMatchedAliasFrom() {
+        val longAlias = "B".repeat(95)
+        val aliasedContext = context.copy(
+            aliases = mapOf(
+                "amul taaza tnd 500ml" to "  Amul Taaza Milk  ",
+                "brown bread" to "BROWN BREAD",
+                "blank target" to "   ",
+                "long target" to longAlias,
+            ),
+        )
+        val raw = RawBillExtraction(
+            items = listOf(
+                RawBillItem("  Amul   Taaza TND 500ml ", "28"),
+                RawBillItem("Brown Bread", "45"),
+                RawBillItem("Blank Target", "10"),
+                RawBillItem("Long Target", "99"),
+            ),
+        )
+
+        val bill = BillScanNormalizer.normalize(raw, aliasedContext)
+
+        assertEquals(4, bill.items.size)
+
+        val milk = bill.items[0]
+        assertEquals("Amul Taaza Milk", milk.name)
+        assertEquals("Amul Taaza TND 500ml", milk.rawName)
+        assertEquals("Amul Taaza TND 500ml", milk.matchedAliasFrom)
+
+        val bread = bill.items[1]
+        assertEquals("BROWN BREAD", bread.name)
+        assertEquals("Brown Bread", bread.rawName)
+        assertNull(bread.matchedAliasFrom)
+
+        val blank = bill.items[2]
+        assertEquals("Blank Target", blank.name)
+        assertEquals("Blank Target", blank.rawName)
+        assertNull(blank.matchedAliasFrom)
+
+        val longItem = bill.items[3]
+        assertEquals(80, longItem.name.length)
+        assertEquals("Long Target", longItem.rawName)
+        assertEquals("Long Target", longItem.matchedAliasFrom)
+    }
+
+    @Test
+    fun resolvesCatalogCategoryInheritanceForAliasesAndFallbackOtherwise() {
+        val aliasedContext = context.copy(
+            aliases = mapOf(
+                "amul tnd" to "Amul Taaza Milk",
+                "curd pouch" to "Curd",
+                "mystery pack" to "Mystery Item",
+            ),
+            catalogCategories = mapOf(
+                "amul taaza milk" to "Dairy & Eggs",
+                "curd" to Categories.UNCATEGORIZED,
+                "brown bread" to "Bakery",
+                "loose onions" to "Vegetables & Fruits",
+                "blank cat" to "   ",
+            ),
+        )
+        val raw = RawBillExtraction(
+            items = listOf(
+                // Aliased item inherits non-Uncategorized catalog category even when AI picks another
+                RawBillItem("Amul TND", "28", category = "Snacks & Beverages"),
+                // Aliased item keeps AI category when catalog category is Uncategorized
+                RawBillItem("Curd Pouch", "35", category = "Dairy & Eggs"),
+                // Aliased item keeps AI category when catalog has no entry
+                RawBillItem("Mystery Pack", "50", category = "Grains & Pulses"),
+                // Non-aliased item falls back to catalog category when AI returns Uncategorized
+                RawBillItem("Loose Onions", "40", category = ""),
+                // Non-aliased item keeps resolved AI category when AI is categorized
+                RawBillItem("Brown Bread", "45", category = "Grains & Pulses"),
+                // Blank catalog category falls back to Uncategorized
+                RawBillItem("Blank Cat", "20", category = "Unknown"),
+            ),
+        )
+
+        val bill = BillScanNormalizer.normalize(raw, aliasedContext)
+
+        assertEquals("Dairy & Eggs", bill.items[0].category)
+        assertEquals("Dairy & Eggs", bill.items[1].category)
+        assertEquals("Grains & Pulses", bill.items[2].category)
+        assertEquals("Vegetables & Fruits", bill.items[3].category)
+        assertEquals("Grains & Pulses", bill.items[4].category)
+        assertEquals(Categories.UNCATEGORIZED, bill.items[5].category)
+    }
+
+    @Test
     fun geminiScanModelFromIdFallsBackToHelium() {
         assertEquals(GeminiScanModel.HELIUM, GeminiScanModel.fromId("gemini-helium"))
         assertEquals(GeminiScanModel.FLASH_LITE, GeminiScanModel.fromId("gemini-3.5-flash-lite"))

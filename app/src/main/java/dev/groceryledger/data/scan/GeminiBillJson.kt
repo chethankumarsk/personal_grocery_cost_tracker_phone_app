@@ -26,6 +26,18 @@ internal object GeminiBillJson {
         Do not invent items or prices. If no grocery items are visible, return an empty items array.
     """.trimIndent()
 
+    private val textSystemInstruction = """
+        You extract purchased grocery and household items from short typed or spoken grocery notes, lists, and voice transcripts.
+        Extract ONLY actual grocery/household items with their final paid price in INR (plain decimal string without currency symbols).
+        Resolve relative or natural dates (such as "today", "yesterday", "last Sunday", or "28 Oct") against Today's date and output date as YYYY-MM-DD, or empty string if no date is mentioned.
+        Include store_name and printed_total_inr (plain decimal string without currency symbol) when mentioned.
+        IGNORE delivery fee, handling charge, surge fee, rain fee, small-cart fee, bag/packaging fee, platform fee, convenience fee, tip, donation, tax breakdown lines, subtotals, savings summaries, and grand totals. Briefly mention ignored charges in ignored_fees_note.
+        Reuse exact spellings from the provided recent catalog item names when an item is clearly equivalent.
+        Assign category strictly from the provided allowed categories list, or "Uncategorized" when unsure.
+        Include numeric quantity and unit (one of kg, g, L, ml, piece) when mentioned (e.g., "half kg" -> quantity "0.5", unit "kg"); otherwise return empty strings.
+        Do not invent items or prices. If no grocery items with prices are present, return an empty items array.
+    """.trimIndent()
+
     fun buildExtractRequestBody(media: BillMediaPayload, context: BillScanContext): String {
         val mediaBlock = buildMediaBlock(media)
         val textBlock = JSONObject()
@@ -36,15 +48,41 @@ internal object GeminiBillJson {
             .put(mediaBlock)
             .put(textBlock)
 
+        return buildInteractionRequest(
+            modelId = context.model.modelId,
+            instruction = systemInstruction,
+            input = input,
+        )
+    }
+
+    fun buildTextExtractRequestBody(rawText: String, context: BillScanContext): String {
+        val textBlock = JSONObject()
+            .put("type", "text")
+            .put("text", buildTextContextPrompt(rawText, context))
+
+        val input = JSONArray().put(textBlock)
+
+        return buildInteractionRequest(
+            modelId = context.model.modelId,
+            instruction = textSystemInstruction,
+            input = input,
+        )
+    }
+
+    private fun buildInteractionRequest(
+        modelId: String,
+        instruction: String,
+        input: JSONArray,
+    ): String {
         val responseFormat = JSONObject()
             .put("type", "text")
             .put("mime_type", "application/json")
             .put("schema", buildResponseSchema())
 
         return JSONObject()
-            .put("model", context.model.modelId)
+            .put("model", modelId)
             .put("store", false)
-            .put("system_instruction", systemInstruction)
+            .put("system_instruction", instruction)
             .put("input", input)
             .put("response_format", responseFormat)
             .toString()
@@ -123,7 +161,21 @@ internal object GeminiBillJson {
         }
     }
 
-    private fun buildContextPrompt(context: BillScanContext): String {
+    private fun buildContextPrompt(context: BillScanContext): String = buildString {
+        appendContextLines(context)
+        append("Extract the bill as JSON matching the response schema.")
+    }
+
+    private fun buildTextContextPrompt(rawText: String, context: BillScanContext): String = buildString {
+        appendContextLines(context)
+        appendLine()
+        appendLine("Grocery note:")
+        appendLine(rawText.trim())
+        appendLine()
+        append("Extract the purchased grocery items as JSON matching the response schema.")
+    }
+
+    private fun StringBuilder.appendContextLines(context: BillScanContext) {
         val categories = context.categories
             .map { it.trim() }
             .filter { it.isNotEmpty() }
@@ -141,13 +193,10 @@ internal object GeminiBillJson {
             .distinct()
             .take(MAX_KNOWN_ITEM_NAMES)
 
-        return buildString {
-            appendLine("Today's date: ${context.today}")
-            appendLine("Allowed categories: ${categories.joinToString(", ")}")
-            if (knownNames.isNotEmpty()) {
-                appendLine("Recent catalog item names: ${knownNames.joinToString(", ")}")
-            }
-            append("Extract the bill as JSON matching the response schema.")
+        appendLine("Today's date: ${context.today}")
+        appendLine("Allowed categories: ${categories.joinToString(", ")}")
+        if (knownNames.isNotEmpty()) {
+            appendLine("Recent catalog item names: ${knownNames.joinToString(", ")}")
         }
     }
 

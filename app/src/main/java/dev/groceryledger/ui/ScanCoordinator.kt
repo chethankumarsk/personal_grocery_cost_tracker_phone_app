@@ -8,16 +8,21 @@ import dev.groceryledger.domain.model.Categories
 import dev.groceryledger.domain.model.GeminiScanModel
 import dev.groceryledger.domain.model.QuantityUnit
 import dev.groceryledger.domain.repository.ExpenseRepository
+import dev.groceryledger.domain.repository.ItemAliasRepository
 import dev.groceryledger.domain.repository.NewExpense
 import dev.groceryledger.domain.repository.SettingsRepository
 import dev.groceryledger.domain.scan.ApiKeyCheckResult
+import dev.groceryledger.domain.scan.BillDateStatus
 import dev.groceryledger.domain.scan.BillScanContext
 import dev.groceryledger.domain.scan.BillScanFailure
 import dev.groceryledger.domain.scan.BillScanNormalizer
 import dev.groceryledger.domain.scan.BillScanResult
 import dev.groceryledger.domain.scan.BillScanner
-import dev.groceryledger.domain.scan.BillDateStatus
+import dev.groceryledger.domain.scan.ExtractedBill
 import dev.groceryledger.domain.scan.ExtractedBillItem
+import dev.groceryledger.domain.scan.QuickListParser
+import dev.groceryledger.domain.scan.RawBillExtraction
+import dev.groceryledger.domain.suggestion.ItemNames
 import dev.groceryledger.domain.time.DateProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,9 +32,11 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,12 +52,19 @@ class ScanCoordinator(
     private val billMediaPreprocessor: BillMediaPreprocessor?,
     private val billScanner: BillScanner?,
     private val onEvent: suspend (UiEvent) -> Unit,
+    private val itemAliasRepository: ItemAliasRepository? = null,
+    private val selectedDateProvider: () -> LocalDate = { dateProvider.today() },
 ) {
     private val _scanState = MutableStateFlow<ScanUiState>(ScanUiState.Idle)
     val scanState: StateFlow<ScanUiState> = _scanState.asStateFlow()
 
     val maskedKey: StateFlow<String?> =
         geminiKeyStore?.maskedKey ?: MutableStateFlow<String?>(null).asStateFlow()
+
+    val learnedAliasCount: StateFlow<Int> =
+        itemAliasRepository?.observeCount()
+            ?.stateIn(scope, SharingStarted.WhileSubscribed(5_000), 0)
+            ?: MutableStateFlow(0).asStateFlow()
 
     private val _keyTestState = MutableStateFlow<KeyTestState>(KeyTestState.Idle)
     val keyTestState: StateFlow<KeyTestState> = _keyTestState.asStateFlow()
@@ -73,6 +87,161 @@ class ScanCoordinator(
             ScanUiState.CameraBatch(existingCount)
         } else {
             ScanUiState.SourcePicker(hasApiKey = hasApiKey())
+        }
+    }
+
+    fun openQuickList() {
+        if (scanJob?.isActive == true) return
+        sweepTempFiles()
+        _scanState.value = ScanUiState.QuickList(hasApiKey = hasApiKey())
+    }
+
+    fun updateQuickListText(text: String) {
+        _scanState.update { state ->
+            if (state !is ScanUiState.QuickList || state.isParsingAi) return@update state
+            state.copy(text = text, errorRes = null, errorDetail = null)
+        }
+    }
+
+    fun parseQuickListOffline() {
+        val current = _scanState.value as? ScanUiState.QuickList ?: return
+        if (current.isParsingAi || scanJob?.isActive == true) return
+
+        val parsed = QuickListParser.parse(current.text)
+        if (parsed.items.isEmpty()) {
+            _scanState.value = current.copy(
+                errorRes = R.string.quick_list_parse_empty,
+                errorDetail = null,
+            )
+            return
+        }
+
+        scanJob = scope.launch {
+            try {
+                val today = dateProvider.today()
+                val targetDate = selectedDateProvider().takeUnless { it.isAfter(today) } ?: today
+                val context = buildScanContext(today)
+                val normalized = BillScanNormalizer.normalize(
+                    RawBillExtraction(
+                        dateRaw = targetDate.toString(),
+                        items = parsed.items,
+                    ),
+                    context,
+                )
+                if (normalized.items.isEmpty()) {
+                    _scanState.update { state ->
+                        if (state is ScanUiState.QuickList) {
+                            state.copy(
+                                errorRes = R.string.quick_list_parse_empty,
+                                errorDetail = null,
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                    return@launch
+                }
+
+                val existing = expenseRepository.entriesForDate(normalized.date)
+                val marked = BillScanNormalizer.markDuplicates(normalized.items, existing)
+                _scanState.value = ScanUiState.Review(
+                    bills = listOf(normalized.toReviewedBill(marked)),
+                    skippedCount = parsed.unparsedLines.size,
+                    isSaving = false,
+                )
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (ex: Exception) {
+                _scanState.update { state ->
+                    if (state is ScanUiState.QuickList) {
+                        state.copy(
+                            errorRes = R.string.scan_error_unreadable,
+                            errorDetail = ex.message,
+                        )
+                    } else {
+                        state
+                    }
+                }
+            } finally {
+                if (scanJob === currentCoroutineContext()[Job]) {
+                    scanJob = null
+                }
+            }
+        }
+    }
+
+    fun parseQuickListWithAi() {
+        val current = _scanState.value as? ScanUiState.QuickList ?: return
+        if (current.isParsingAi || scanJob?.isActive == true) return
+
+        val text = current.text
+        if (text.isBlank()) {
+            _scanState.value = current.copy(
+                errorRes = R.string.quick_list_parse_empty,
+                errorDetail = null,
+            )
+            return
+        }
+
+        val scanner = billScanner
+        if (!hasApiKey() || scanner == null) {
+            _scanState.value = ScanUiState.Failed(
+                reason = BillScanFailure.MISSING_API_KEY,
+                hasApiKey = hasApiKey(),
+            )
+            return
+        }
+
+        _scanState.value = current.copy(isParsingAi = true, errorRes = null, errorDetail = null)
+        scanJob = scope.launch {
+            try {
+                val context = buildScanContext(dateProvider.today())
+                when (val result = scanner.extractFromText(text, context)) {
+                    is BillScanResult.Success -> {
+                        val bill = result.bill
+                        if (bill.items.isEmpty()) {
+                            _scanState.value = ScanUiState.QuickList(
+                                text = text,
+                                hasApiKey = hasApiKey(),
+                                isParsingAi = false,
+                                errorRes = R.string.quick_list_parse_empty,
+                                errorDetail = null,
+                            )
+                        } else {
+                            val existing = expenseRepository.entriesForDate(bill.date)
+                            val marked = BillScanNormalizer.markDuplicates(bill.items, existing)
+                            _scanState.value = ScanUiState.Review(
+                                bills = listOf(bill.toReviewedBill(marked)),
+                                skippedCount = 0,
+                                isSaving = false,
+                            )
+                        }
+                    }
+                    is BillScanResult.Failure -> {
+                        _scanState.value = ScanUiState.Failed(
+                            reason = result.reason,
+                            detail = result.detail,
+                            hasApiKey = if (result.reason == BillScanFailure.MISSING_API_KEY) {
+                                false
+                            } else {
+                                hasApiKey()
+                            },
+                        )
+                    }
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (ex: Exception) {
+                _scanState.value = ScanUiState.Failed(
+                    reason = BillScanFailure.UNREADABLE_RESPONSE,
+                    detail = ex.message,
+                    hasApiKey = hasApiKey(),
+                )
+            } finally {
+                if (scanJob === currentCoroutineContext()[Job]) {
+                    scanJob = null
+                }
+            }
         }
     }
 
@@ -237,12 +406,15 @@ class ScanCoordinator(
                         bill.copy(
                             items = bill.items.map { item ->
                                 if (item.id == itemId) {
+                                    val nameChanged = !cleanName.equals(item.name, ignoreCase = true)
                                     item.copy(
                                         name = cleanName,
                                         amountPaise = amountPaise,
                                         quantityMilli = cleanQty,
                                         unit = cleanUnit,
                                         category = cleanCategory,
+                                        rawName = item.rawName,
+                                        matchedAliasFrom = if (nameChanged) null else item.matchedAliasFrom,
                                     )
                                 } else {
                                     item
@@ -291,6 +463,8 @@ class ScanCoordinator(
                                 category = cleanCategory,
                                 isSelected = true,
                                 isPossibleDuplicate = false,
+                                rawName = "",
+                                matchedAliasFrom = null,
                             ),
                         )
                     }
@@ -310,6 +484,46 @@ class ScanCoordinator(
                         bill
                     } else {
                         bill.copy(items = bill.items.filterNot { it.id == itemId })
+                    }
+                },
+            )
+        }
+    }
+
+    fun setAllItemsSelected(billId: Long, selected: Boolean) {
+        _scanState.update { state ->
+            if (state !is ScanUiState.Review || state.isSaving) return@update state
+            state.copy(
+                bills = state.bills.map { bill ->
+                    if (bill.id != billId) {
+                        bill
+                    } else {
+                        bill.copy(items = bill.items.map { it.copy(isSelected = selected) })
+                    }
+                },
+            )
+        }
+    }
+
+    fun setCategoryForBill(billId: Long, category: String) {
+        val cleanCategory = sanitizeCategory(category)
+        _scanState.update { state ->
+            if (state !is ScanUiState.Review || state.isSaving) return@update state
+            state.copy(
+                bills = state.bills.map { bill ->
+                    if (bill.id != billId) {
+                        bill
+                    } else {
+                        val hasSelected = bill.items.any { it.isSelected }
+                        bill.copy(
+                            items = bill.items.map { item ->
+                                if (!hasSelected || item.isSelected) {
+                                    item.copy(category = cleanCategory)
+                                } else {
+                                    item
+                                }
+                            },
+                        )
                     }
                 },
             )
@@ -371,6 +585,30 @@ class ScanCoordinator(
         scope.launch {
             try {
                 val added = expenseRepository.addBatch(expenses)
+                val learnedPairs = buildMap {
+                    for (bill in review.bills) {
+                        for (item in bill.items) {
+                            if (!item.isSelected) continue
+                            val raw = item.rawName.trim()
+                            val finalName = item.name.trim().take(BillScanNormalizer.MAX_ITEM_NAME_LENGTH)
+                            if (raw.isNotEmpty() &&
+                                finalName.isNotEmpty() &&
+                                ItemNames.normalize(raw) != ItemNames.normalize(finalName)
+                            ) {
+                                put(raw, finalName)
+                            }
+                        }
+                    }
+                }
+                if (learnedPairs.isNotEmpty()) {
+                    try {
+                        itemAliasRepository?.saveAliases(learnedPairs)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Exception) {
+                        // Best-effort alias learning; expense save already succeeded.
+                    }
+                }
                 _scanState.value = ScanUiState.Idle
                 onEvent(UiEvent(uiPlural(R.plurals.scan_saved_summary, added, added)))
             } catch (cancellation: CancellationException) {
@@ -459,6 +697,20 @@ class ScanCoordinator(
         scope.launch { settingsRepository.setScanModel(model) }
     }
 
+    fun clearLearnedAliases() {
+        val aliasRepo = itemAliasRepository ?: return
+        scope.launch {
+            try {
+                aliasRepo.clearAll()
+                onEvent(UiEvent(uiText(R.string.aliases_cleared)))
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                // Best effort; keep settings screen responsive.
+            }
+        }
+    }
+
     fun clear() {
         scanJob?.cancel()
         scanJob = null
@@ -479,19 +731,7 @@ class ScanCoordinator(
         var lastDetail: String? = null
 
         try {
-            val today = dateProvider.today()
-            val categories = expenseRepository.observeCategories().first()
-            val knownItemNames = expenseRepository
-                .observeCatalogItems(query = "", limit = 100)
-                .first()
-                .map { it.name }
-            val model = settingsRepository.settings.first().scanModel
-            val context = BillScanContext(
-                today = today,
-                categories = categories,
-                knownItemNames = knownItemNames,
-                model = model,
-            )
+            val context = buildScanContext(dateProvider.today())
 
             for ((index, source) in sources.withIndex()) {
                 currentCoroutineContext().ensureActive()
@@ -518,26 +758,7 @@ class ScanCoordinator(
                         } else {
                             val existing = expenseRepository.entriesForDate(bill.date)
                             val marked = BillScanNormalizer.markDuplicates(bill.items, existing)
-                            reviewedBills += ReviewedBill(
-                                id = nextBillId++,
-                                storeName = bill.storeName,
-                                date = bill.date,
-                                dateStatus = bill.dateStatus,
-                                printedTotalPaise = bill.printedTotalPaise,
-                                ignoredFeesNote = bill.ignoredFeesNote,
-                                items = marked.map { item ->
-                                    ReviewedBillItem(
-                                        id = nextItemId++,
-                                        name = item.name,
-                                        amountPaise = item.amountPaise,
-                                        quantityMilli = item.quantityMilli,
-                                        unit = item.unit,
-                                        category = item.category,
-                                        isSelected = !item.isPossibleDuplicate,
-                                        isPossibleDuplicate = item.isPossibleDuplicate,
-                                    )
-                                },
-                            )
+                            reviewedBills += bill.toReviewedBill(marked)
                         }
                     }
                     is BillScanResult.Failure -> {
@@ -597,6 +818,8 @@ class ScanCoordinator(
                                         unit = item.unit,
                                         category = item.category,
                                         isPossibleDuplicate = item.isPossibleDuplicate,
+                                        rawName = item.rawName,
+                                        matchedAliasFrom = item.matchedAliasFrom,
                                     )
                                 },
                                 existingEntriesOnDate = existing,
@@ -612,6 +835,51 @@ class ScanCoordinator(
             }
         }
     }
+
+    private suspend fun buildScanContext(today: LocalDate): BillScanContext {
+        val categories = expenseRepository.observeCategories().first()
+        val catalog = expenseRepository
+            .observeCatalogItems(query = "", limit = 500)
+            .first()
+        val knownItemNames = catalog.take(100).map { it.name }
+        val catalogCategories = catalog
+            .filter { ItemNames.normalize(it.name).isNotEmpty() }
+            .associate { ItemNames.normalize(it.name) to it.category }
+        val aliases = itemAliasRepository?.getAll().orEmpty()
+        val model = settingsRepository.settings.first().scanModel
+        return BillScanContext(
+            today = today,
+            categories = categories,
+            knownItemNames = knownItemNames,
+            model = model,
+            aliases = aliases,
+            catalogCategories = catalogCategories,
+        )
+    }
+
+    private fun ExtractedBill.toReviewedBill(markedItems: List<ExtractedBillItem>): ReviewedBill =
+        ReviewedBill(
+            id = nextBillId++,
+            storeName = storeName,
+            date = date,
+            dateStatus = dateStatus,
+            printedTotalPaise = printedTotalPaise,
+            ignoredFeesNote = ignoredFeesNote,
+            items = markedItems.map { item ->
+                ReviewedBillItem(
+                    id = nextItemId++,
+                    name = item.name,
+                    amountPaise = item.amountPaise,
+                    quantityMilli = item.quantityMilli,
+                    unit = item.unit,
+                    category = item.category,
+                    isSelected = !item.isPossibleDuplicate,
+                    isPossibleDuplicate = item.isPossibleDuplicate,
+                    rawName = item.rawName,
+                    matchedAliasFrom = item.matchedAliasFrom,
+                )
+            },
+        )
 
     private fun hasApiKey(): Boolean = geminiKeyStore?.hasKey() == true
 

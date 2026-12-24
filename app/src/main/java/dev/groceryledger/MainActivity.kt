@@ -16,6 +16,8 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private var quickAddRequest by mutableStateOf(false)
+    private var openBillScanRequest by mutableStateOf(false)
+    private var openShoppingListRequest by mutableStateOf(false)
     private var sharedBillUris by mutableStateOf<List<Uri>>(emptyList())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -24,6 +26,8 @@ class MainActivity : ComponentActivity() {
 
         val container = (application as GroceryLedgerApplication).container
         quickAddRequest = consumeQuickAdd(intent)
+        openBillScanRequest = consumeOpenBillScan(intent)
+        openShoppingListRequest = consumeOpenShoppingList(intent)
         sharedBillUris = consumeSharedBills(intent)
 
         setContent {
@@ -31,6 +35,10 @@ class MainActivity : ComponentActivity() {
                 container = container,
                 quickAddRequest = quickAddRequest,
                 onQuickAddHandled = { quickAddRequest = false },
+                openBillScanRequest = openBillScanRequest,
+                onOpenBillScanHandled = { openBillScanRequest = false },
+                openShoppingListRequest = openShoppingListRequest,
+                onOpenShoppingListHandled = { openShoppingListRequest = false },
                 sharedBillUris = sharedBillUris,
                 onSharedBillsHandled = { sharedBillUris = emptyList() },
             )
@@ -42,6 +50,12 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (consumeQuickAdd(intent)) {
             quickAddRequest = true
+        }
+        if (consumeOpenBillScan(intent)) {
+            openBillScanRequest = true
+        }
+        if (consumeOpenShoppingList(intent)) {
+            openShoppingListRequest = true
         }
         val incoming = consumeSharedBills(intent)
         if (incoming.isNotEmpty()) {
@@ -55,11 +69,25 @@ class MainActivity : ComponentActivity() {
         GroceryWidgetProvider.refresh(this)
     }
 
-    /** Reads the widget signal once and clears it so rotation does not reopen the form. */
-    private fun consumeQuickAdd(intent: Intent?): Boolean {
-        val requested = intent?.getBooleanExtra(EXTRA_QUICK_ADD, false) == true
-        intent?.removeExtra(EXTRA_QUICK_ADD)
-        return requested
+    /** Reads the widget/shortcut signal once and clears it so rotation does not reopen the form. */
+    private fun consumeQuickAdd(intent: Intent?): Boolean =
+        consumeActionOrExtra(intent, ACTION_QUICK_ADD, EXTRA_QUICK_ADD)
+
+    /** Reads the widget/shortcut scan signal once and clears it so rotation does not reopen it. */
+    private fun consumeOpenBillScan(intent: Intent?): Boolean =
+        consumeActionOrExtra(intent, ACTION_OPEN_BILL_SCAN, EXTRA_OPEN_BILL_SCAN)
+
+    /** Reads the launcher shortcut shopping-list signal once and clears it. */
+    private fun consumeOpenShoppingList(intent: Intent?): Boolean =
+        consumeActionOrExtra(intent, ACTION_OPEN_SHOPPING_LIST, EXTRA_OPEN_SHOPPING_LIST)
+
+    private fun consumeActionOrExtra(intent: Intent?, action: String, extra: String): Boolean {
+        if (intent == null) return false
+        val actionMatches = intent.action == action
+        val extraMatches = intent.getBooleanExtra(extra, false)
+        if (actionMatches) intent.action = null
+        if (intent.hasExtra(extra)) intent.removeExtra(extra)
+        return actionMatches || extraMatches
     }
 
     /** Reads ACTION_SEND / ACTION_SEND_MULTIPLE bill URIs once and clears the intent. */
@@ -97,5 +125,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_QUICK_ADD = "dev.groceryledger.action.QUICK_ADD"
         const val EXTRA_QUICK_ADD = "dev.groceryledger.extra.QUICK_ADD"
+        const val ACTION_OPEN_BILL_SCAN = "dev.groceryledger.action.OPEN_BILL_SCAN"
+        const val EXTRA_OPEN_BILL_SCAN = "dev.groceryledger.extra.OPEN_BILL_SCAN"
+        const val ACTION_OPEN_SHOPPING_LIST = "dev.groceryledger.action.OPEN_SHOPPING_LIST"
+        const val EXTRA_OPEN_SHOPPING_LIST = "dev.groceryledger.extra.OPEN_SHOPPING_LIST"
     }
 }

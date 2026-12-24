@@ -228,6 +228,9 @@ interface ItemCatalogDao {
     @Query("SELECT last_category FROM item_catalog WHERE name_normalized = :normalizedName LIMIT 1")
     suspend fun findCategory(normalizedName: String): String?
 
+    @Query("SELECT last_price_paise FROM item_catalog WHERE name_normalized = :normalizedName LIMIT 1")
+    suspend fun findLastPrice(normalizedName: String): Long?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: ItemCatalogEntity)
 
@@ -272,4 +275,19 @@ interface ShoppingListDao {
 
     @Query("SELECT COUNT(*) FROM shopping_items")
     suspend fun count(): Int
+}
+
+@Dao
+interface ItemAliasDao {
+    @Query("SELECT COUNT(*) FROM item_aliases")
+    fun observeCount(): Flow<Int>
+
+    @Query("SELECT * FROM item_aliases")
+    suspend fun getAll(): List<ItemAliasEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(aliases: List<ItemAliasEntity>)
+
+    @Query("DELETE FROM item_aliases")
+    suspend fun clear()
 }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.0 — 24 December 2026
+
+### Quick-list / Voice Entry, Learned Aliases & Shopping Auto-Prices
+- **Quick-list / Voice multi-item entry.** Adds offline `QuickListParser` in `domain/scan` to parse pasted or dictated multi-item grocery notes (lines, semicolons, commas preserving thousands separators, bullets/numbering, leading/trailing INR prices, numeric and `half`/`quarter` word quantities + units) straight into the existing `BillScanScreen` Review UI—works without a Gemini API key, and keyboard mic dictation requires no extra permissions. When a key is configured, optional **Parse with AI** calls `BillScanner.extractFromText` (`POST /v1/interactions`, `store: false`).
+- **Learned item aliases (Room schema v6).** Adds the device-only `item_aliases` table (`MIGRATION_5_6`, `app/schemas/.../6.json`, `ItemAliasRepository` / `OfflineItemAliasRepository`). `BillScanNormalizer` rewrites matching raw names to the learned canonical name (showing `"Matched from …"` in Review) and inherits non-`Uncategorized` catalog categories. Saving a reviewed bill automatically learns renamed selected items. **Settings → Bill scanning (AI)** displays the learned-name count and **Clear learned names**; **Delete all data** also clears learned names.
+- **Review bulk helpers & retry.** Each bill card in Review adds **Select all / Unselect all** and bulk **Set category** (`BulkCategoryPickerDialog`), and failed scans show a **Try again** button returning to the source picker.
+- **Widget Scan bill & static launcher shortcuts.** Adds a **Scan bill** shortcut button on the home-screen widget (`ACTION_OPEN_BILL_SCAN`) and three static app-icon launcher shortcuts (`res/xml/shortcuts.xml`: **Scan bill**, **Add item**, **Shopping list**) routed through `MainActivity` → `GroceryLedgerApp` (clearing actions/extras once consumed).
+- **Shopping list auto-filled catalog prices.** Adding an item with a blank amount or checking off an unpriced item auto-fills its last paid catalog price (`ExpenseRepository.latestPriceFor`), unpriced rows show a muted `"Tap to add price"` hint, and the **Add checked** button shows the checked priced item count and total.
+- **Tests, lint & size.** Adds `QuickListParserTest` and `ItemAliasRepositoryTest`, plus expanded alias/bulk/quick-list/shortcut/widget/shopping-price tests → **225 JVM tests across 34 suites (33 test files)** (0 failures, deterministic across reruns), **11 connected Android tests** (`GroceryDatabaseMigrationTest` 7/7 incl. `5→6` and `1→6`, `ApkVerifierTest` 4/4); `lintDebug` reports **0 errors (29 warnings)** with `UnusedResources` clean; signed R8 release APK is **~1.93 MB**.
+
 ## 1.7.0 — 23 December 2026
 
 ### Bill & Blinkit Order Scanner (opt-in AI)

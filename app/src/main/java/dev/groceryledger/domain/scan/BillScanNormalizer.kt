@@ -130,14 +130,38 @@ object BillScanNormalizer {
                 null to null
             }
 
-            val resolvedCategory = resolveCategory(item.category, categoryLookup)
+            val aliasTarget = context.aliases[ItemNames.normalize(cleanedName)]
+                ?.trim()
+                ?.take(MAX_ITEM_NAME_LENGTH)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            val finalName = aliasTarget ?: cleanedName
+            val matchedAliasFrom = if (aliasTarget != null && !aliasTarget.equals(cleanedName, ignoreCase = true)) {
+                cleanedName
+            } else {
+                null
+            }
+
+            val aiCategory = resolveCategory(item.category, categoryLookup)
+            val catalogCategory = context.catalogCategories[ItemNames.normalize(finalName)]
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            val resolvedCategory = when {
+                aliasTarget != null &&
+                    catalogCategory != null &&
+                    !catalogCategory.equals(Categories.UNCATEGORIZED, ignoreCase = true) -> catalogCategory
+                aiCategory == Categories.UNCATEGORIZED -> catalogCategory ?: Categories.UNCATEGORIZED
+                else -> aiCategory
+            }
 
             normalizedItems += ExtractedBillItem(
-                name = cleanedName,
+                name = finalName,
                 amountPaise = amountPaise,
                 quantityMilli = quantityMilli,
                 unit = unitId,
                 category = resolvedCategory,
+                rawName = cleanedName,
+                matchedAliasFrom = matchedAliasFrom,
             )
         }
 

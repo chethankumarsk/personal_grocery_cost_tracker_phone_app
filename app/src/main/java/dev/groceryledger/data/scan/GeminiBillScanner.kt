@@ -24,6 +24,25 @@ class GeminiBillScanner(
     override suspend fun extractBill(
         media: BillMediaPayload,
         context: BillScanContext,
+    ): BillScanResult = executeExtract(context) {
+        GeminiBillJson.buildExtractRequestBody(media, context)
+    }
+
+    override suspend fun extractFromText(
+        text: String,
+        context: BillScanContext,
+    ): BillScanResult {
+        if (text.isBlank()) {
+            return BillScanResult.Failure(BillScanFailure.EMPTY_BILL)
+        }
+        return executeExtract(context) {
+            GeminiBillJson.buildTextExtractRequestBody(text, context)
+        }
+    }
+
+    private suspend fun executeExtract(
+        context: BillScanContext,
+        buildRequestBody: () -> String,
     ): BillScanResult = withContext(Dispatchers.IO) {
         val apiKey = keyProvider()?.trim().orEmpty()
         if (apiKey.isEmpty()) {
@@ -31,7 +50,7 @@ class GeminiBillScanner(
         }
 
         val requestBody = try {
-            GeminiBillJson.buildExtractRequestBody(media, context)
+            buildRequestBody()
         } catch (error: IllegalArgumentException) {
             return@withContext BillScanResult.Failure(
                 BillScanFailure.UNREADABLE_RESPONSE,

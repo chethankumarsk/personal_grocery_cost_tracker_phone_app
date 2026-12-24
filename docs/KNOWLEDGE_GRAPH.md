@@ -2,16 +2,20 @@
 
 This is the map for LLM sessions and humans joining the project. It complements the requirements and code; it does not replace either.
 
-- **Machine-readable graph:** [`docs/knowledge-graph.json`](knowledge-graph.json) - 100 nodes, 177 edges
+- **Machine-readable graph:** [`docs/knowledge-graph.json`](knowledge-graph.json) - 105 nodes, 205 edges
 - **LLM handoff:** [`AGENTS.md`](../AGENTS.md)
 - **Requirements + completion matrix:** [`REQUIREMENTS.md`](../REQUIREMENTS.md)
 - **Architecture:** [`docs/ARCHITECTURE.md`](ARCHITECTURE.md)
 - **Release process:** [`docs/RELEASING.md`](RELEASING.md)
 - **Price history design:** [`docs/PRICE_HISTORY_DESIGN.md`](PRICE_HISTORY_DESIGN.md) (implemented)
 
-Last updated: 23 December 2026.
+Last updated: 24 December 2026.
 
-Current release: **1.7.0** (versionCode 15), promoted from `## Unreleased` in `CHANGELOG.md`: opt-in **Bill & Blinkit Order Scanner** (`domain/scan`, `data/scan`, `ui/scan`, `ScanCoordinator`, Share Sheet `ACTION_SEND`/`ACTION_SEND_MULTIPLE`, `store: false` Gemini `v1/interactions`, Keystore-encrypted `gemini_key.enc` outside `datastore/` backup allowlist, immediate `scan_tmp/` cleanup + startup sweep, Indian date & fee filtering, Review duplicate detection & atomic `addBatch`; 194 JVM tests / 32 suites, lint 0 errors / 28 warnings, R8 APK ~1.90 MB, +107 KB over 1.6.0).
+Last published release: **1.8.0** (versionCode 16), Room schema **v6**:
+- **Quick-list / Voice multi-item entry** (`QuickListParser` offline parser + optional Gemini `extractFromText` into `BillScanScreen` Review; works without an API key; keyboard mic requires no extra permissions).
+- **Learned item aliases, Review bulk helpers & Retry** (additive `MIGRATION_5_6`, `item_aliases` table, `ItemAliasRepository` / `OfflineItemAliasRepository`, alias rewrite + catalog category inheritance in `BillScanNormalizer`, automatic alias learning on save, Settings count & **Clear learned names**, Review **Select all / Unselect all** & bulk **Set category**, and **Try again** on failed scans).
+- **Widget Scan bill, static launcher shortcuts & shopping-list prices** (`GroceryWidgetProvider` **Scan bill** button, `res/xml/shortcuts.xml` **Scan bill / Add item / Shopping list** via `MainActivity` → `GroceryLedgerApp`, and `ExpenseRepository.latestPriceFor` auto-fill on add/check-off with muted `"Tap to add price"` hint and checked priced count + total on **Add checked**).
+- Verified with **225 JVM tests / 34 suites (33 test files)**, **11 instrumentation tests**, **10 AVD black-box tests (3 suites)**, `lintDebug` **0 errors (29 warnings)**, and signed R8 release APK **~1.93 MB**.
 
 ## How to use it in a new session
 
@@ -56,6 +60,7 @@ flowchart TD
     Settings --> UpdateDlg[UpdateDialogs]
     Root --> VM[MainViewModel]
     App --> Widget[GroceryWidgetProvider]
+    Shortcuts["Static shortcuts (shortcuts.xml)"] --> Activity
 
     VM --> Repo[Repository interfaces]
     VM --> BackupCoord[BackupCoordinator]
@@ -66,10 +71,10 @@ flowchart TD
     UpdateCoord --> Downloader[ApkDownloader]
     UpdateCoord --> Installer[ApkInstaller]
     ScanCoord --> DataScan[data/scan: Scanner/KeyStore/Media]
-    ScanCoord --> DomainScan[domain/scan: Normalizer]
+    ScanCoord --> DomainScan[domain/scan: Normalizer + QuickListParser]
     DataScan --> Gemini[Gemini API v1/interactions]
 
-    Repo --> Room["Room v5: expenses + item_catalog + categories + shopping_items"]
+    Repo --> Room["Room v6: expenses + item_catalog + categories + shopping_items + item_aliases"]
     Repo --> DataStore[DataStore settings]
     Backup --> CSV[Versioned CSV v3]
     Update --> GH[GitHub Releases]
@@ -99,8 +104,8 @@ flowchart TD
 | Category filter for totals, calendar and day sheet | Done | `ui/calendar/`, `data/local/` |
 | Optional monthly budget with progress card (decimal keyboard) | Done | `ui/settings/`, `ui/calendar/`, `data/settings/` |
 | Optional quantity/unit with derived unit price (overflow-guarded; schema/CSV v3) | Done | `domain/model/Units.kt`, `ui/entry/`, `data/csv/`, `data/local/` |
-| Editable shopping list, autocomplete chips, clear confirmation, atomic conversion | Done | `ui/shopping/`, `domain/shopping/`, `data/local/` |
-| Home-screen widget with today total, quick add, green light/dark palette | Done | `widget/`, `MainActivity.kt` |
+| Editable shopping list, autocomplete chips, clear confirmation, atomic conversion, auto-filled last paid prices | Done | `ui/shopping/`, `domain/shopping/`, `data/local/` |
+| Home-screen widget (today total, Add item, Scan bill) & static launcher shortcuts | Done | `widget/`, `res/xml/shortcuts.xml`, `MainActivity.kt` |
 | Categories: presets, custom, canonical `Locale.ROOT`, Settings rename/delete | Done | `ui/entry/`, `ui/settings/`, `data/local/` |
 | Clickable monthly category totals with % share toggling filter | Done | `ui/calendar/`, `data/local/` |
 | CSV export/import (v3, 25 MB streaming cap, `"wt"` overwrite), dedupe, preview | Done | `data/csv/`, `data/backup/`, `ui/settings/` |
@@ -108,12 +113,14 @@ flowchart TD
 | UI architecture: coordinators, typed `AppScreen`, `testTagsAsResourceId` | Done | `ui/UpdateCoordinator.kt`, `BackupCoordinator.kt`, `GroceryLedgerApp.kt` |
 | Manual GitHub Releases update check (HTTPS + trusted GitHub hosts) | Done | `data/update/`, `ui/settings/` |
 | In-app download, progress fallback, startup cleanup, strict signing check | Done | `data/update/ApkDownloader.kt`, `ApkVerifier.kt`, `ApkInstaller.kt` |
-| Signed R8-shrunk release build (~1.90 MB 1.7.0; +107 KB over 1.6.0 ~1.79 MB) | Done | `app/build.gradle.kts`, `app/proguard-rules.pro` |
+| Signed R8-shrunk release build (~1.93 MB 1.8.0) | Done | `app/build.gradle.kts`, `app/proguard-rules.pro` |
 | Bill & Blinkit order scanner *(opt-in)* | Done | `domain/scan/`, `data/scan/`, `ui/scan/`, `ScanCoordinator.kt`, `MainActivity.kt` |
+| Quick-list / Voice multi-item entry | Done | `domain/scan/QuickListParser.kt`, `data/scan/GeminiBillScanner.kt`, `ui/scan/BillScanScreen.kt` |
+| Learned item aliases, Review bulk helpers & Retry | Done | `data/local/OfflineItemAliasRepository.kt`, `domain/scan/BillScanNormalizer.kt`, `ui/scan/BillReviewComponents.kt`, `ui/settings/` |
 | Share Sheet bill import (`ACTION_SEND`/`SEND_MULTIPLE`) | Done | `AndroidManifest.xml`, `MainActivity.kt`, `GroceryLedgerApp.kt` |
 | GitHub Actions CI (`testDebugUnitTest` + `lintDebug` on `main`) | Done | `.github/workflows/ci.yml` |
-| Unit, Room v5, CSV, scan, update/download, widget, and Compose/Robolectric tests | Done — 194 JVM tests (32 suites) + 9 instrumentation + 10 AVD tests (3 suites) | `app/src/test/`, `app/src/androidTest/` |
-| Lint / build | Done — 0 lint errors (28 warnings) | `./gradlew lintDebug` |
+| Unit, Room v6, CSV, scan, alias, quick-list, update/download, widget, shortcut, and Compose/Robolectric tests | Done (225 JVM / 34 suites (33 files) + 11 androidTest + 10 AVD) | `app/src/test/`, `app/src/androidTest/` |
+| Lint / build | Done — 0 lint errors (29 warnings) | `./gradlew lintDebug` |
 | Physical-device visual/performance QA | Pending | Needs a real phone |
 | Automatic update checks | Deferred | Decision needed on privacy/UX |
 | Spend-intensity shading | Deferred optional requirement | `REQUIREMENTS.md` |
@@ -127,7 +134,7 @@ Full per-requirement status is in `REQUIREMENTS.md` section 17.
 3. Totals are derived SQL sums; never stored.
 4. `entry_uid` is stable across export/import; import is merge-only and idempotent.
 5. CSV is versioned (`format_version=3`, category plus quantity/unit); older app versions must reject newer files.
-6. Room schema changes are additive with migrations; no destructive migrations. The database is at **schema v5** (`MIGRATION_4_5`, `5.json` exported): composite indices on `expenses` plus catalog `last_category`, `last_quantity_milli`, and `last_unit` columns.
+6. Room schema changes are additive with migrations; no destructive migrations. Current schema is **v6** (`MIGRATION_5_6`, `6.json` exported), adding the device-only `item_aliases` table.
 7. `applicationId` (`dev.groceryledger`) and the release signing key never change.
 8. Network use is limited to the user-started GitHub update check/APK download and the opt-in, user-initiated Gemini API bill/order scan (`POST /v1/interactions` with `store: false`, `GET /v1/models/gemini-helium` only for manual **Test key**; Keystore-encrypted key excluded from backups). No analytics, ads, sync, or new Gradle deps. `REQUEST_INSTALL_PACKAGES` exists only to hand a verified APK to Android's installer.
 9. UI → ViewModel → repository interfaces → Room/CSV; UI never imports Room entities.
@@ -169,17 +176,17 @@ The day-sheet history icon, the editor's **Price history** button, or `ItemSearc
 
 Entries may carry `quantity_milli` (thousandths of the unit, overflow-guarded in `Quantities.parse`) and `unit` (kg, g, L, ml, piece). `UnitPrices.perBaseUnitPaise` normalizes to per-kg, per-litre or per-piece for display and never stores the result; the editor previews it live. Schema v3 adds both columns additively, and CSV v3 writes `quantity`/`unit` while still importing v1/v2.
 
-### Shopping list and widget
+### Shopping list, widget, and launcher shortcuts
 
-The list lives in its own `shopping_items` table (schema v4) and is never exported. Items can be edited (`ShoppingListRepository.updateItem`), added with catalog autocomplete chips, and cleared after confirmation. `ShoppingListConverter` runs inside `database.withTransaction`, turning checked items with an amount into entries for today (inheriting each item's latest category or `Uncategorized`) and deleting them. `GroceryWidgetProvider` reads today's total inside a `try/finally` calling `pendingResult.finish()`, uses light/dark green palette resources, and opens `MainActivity` with a quick-add extra handled by the Compose root.
+The list lives in its own `shopping_items` table (schema v4) and is never exported. Items can be edited (`ShoppingListRepository.updateItem`), added with catalog autocomplete chips, and cleared after confirmation. Adding an item without an amount or checking off an unpriced item auto-fills `ExpenseRepository.latestPriceFor` (backed by `ItemCatalogDao.findLastPrice`), unpriced rows show a muted `"Tap to add price"` hint, and **Add checked** displays the checked priced item count and total. `ShoppingListConverter` runs inside `database.withTransaction`, turning checked items with an amount into entries for today (inheriting each item's latest category or `Uncategorized`) and deleting them. `GroceryWidgetProvider` reads today's total inside a `try/finally` calling `pendingResult.finish()`, uses light/dark green palette resources, and opens `MainActivity` with **Add item** (`ACTION_QUICK_ADD`) or **Scan bill** (`ACTION_OPEN_BILL_SCAN`). Static launcher shortcuts (`res/xml/shortcuts.xml`: **Scan bill**, **Add item**, **Shopping list**) route through `MainActivity` → `GroceryLedgerApp`.
 
 ### CSV restore
 
 File picker → `BackupCoordinator` → `CsvBackupManager.analyze` (bounded 25 MB streaming byte read before UTF-8 decode; exports use `"wt"` truncation) → `CsvBackup.analyze` (validate, dedupe by UID) → preview → `importAll` (`insertAllIgnore`) → single-pass `rebuildCatalog()` (`upsertAll`) → totals/suggestions refresh.
 
-### Bill & Blinkit order scanner
+### Bill & Blinkit order scanner, Quick-list / Voice, and learned aliases
 
-Share Sheet (`ACTION_SEND`/`ACTION_SEND_MULTIPLE` for `image/*` and `application/pdf` into `MainActivity` `singleTop`) or calendar **Scan bill** FAB → `ScanCoordinator` → `BillMediaPreprocessor` (EXIF/2048 px JPEG or `%PDF-` check in `cache/scan_tmp/`, immediate `finally`/`NonCancellable` delete + startup sweep) → `GeminiBillScanner` (`POST /v1/interactions` with `store: false` and Keystore-encrypted `gemini_key.enc` outside the `datastore/` backup allowlist) → `BillScanNormalizer` (ISO/Indian dates, future clamp, fee stripping) → `markDuplicates` → `BillScanScreen` Review → transactional `addBatch`.
+Share Sheet (`ACTION_SEND`/`ACTION_SEND_MULTIPLE` for `image/*` and `application/pdf` into `MainActivity` `singleTop`), calendar **Scan bill** FAB, widget **Scan bill** button, or launcher shortcut → `ScanCoordinator` → `BillMediaPreprocessor` (EXIF/2048 px JPEG or `%PDF-` check in `cache/scan_tmp/`, immediate `finally`/`NonCancellable` delete + startup sweep) → `GeminiBillScanner` (`POST /v1/interactions` with `store: false` and Keystore-encrypted `gemini_key.enc` outside the `datastore/` backup allowlist) or offline `QuickListParser` (optional `extractFromText`; keyboard mic requires no extra permissions) → `BillScanNormalizer` (ISO/Indian dates, future clamp, fee stripping, learned alias rewrite & catalog category inheritance) → `markDuplicates` → `BillScanScreen` Review (bulk Select/Unselect all & Set category, **Try again** on failure) → transactional `addBatch` + best-effort `itemAliasRepository.saveAliases`. Learned names are counted and clearable in Settings (**Clear learned names**) and cleared by **Delete all data**.
 
 ### Update check and install
 
@@ -190,7 +197,7 @@ Settings “Check for updates” → `UpdateCoordinator` → `GitHubUpdateChecke
 - Repository: <https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app>
 - Releases: <https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app/releases>
 - Update API: `https://api.github.com/repos/chethankumarsk/personal_grocery_cost_tracker_phone_app/releases/latest`
-- Latest published release: **`v1.7.0`** (versionCode 15), with signed APK asset and `.sha256` file on GitHub Releases (authoritative checksum).
+- Latest published release: **`v1.8.0`** (versionCode 16), with signed APK asset and `.sha256` file on GitHub Releases (authoritative checksum).
 - GitHub Releases is preferred over raw Git tags because it provides release notes, a stable latest release, a signed APK asset, and a SHA-256 digest for verification.
 
 ## Maintaining the graph

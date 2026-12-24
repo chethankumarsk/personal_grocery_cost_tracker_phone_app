@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_scan"
+        android:shortcutId="scan_bill"
+        android:shortcutLongLabel="@string/shortcut_scan_bill_long"
+        android:shortcutShortLabel="@string/shortcut_scan_bill_short">
+        <intent
+            android:action="dev.groceryledger.action.OPEN_BILL_SCAN"
+            android:targetClass="dev.groceryledger.MainActivity"
+            android:targetPackage="dev.groceryledger" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutId="add_item"
+        android:shortcutLongLabel="@string/shortcut_add_item_long"
+        android:shortcutShortLabel="@string/shortcut_add_item_short">
+        <intent
+            android:action="dev.groceryledger.action.QUICK_ADD"
+            android:targetClass="dev.groceryledger.MainActivity"
+            android:targetPackage="dev.groceryledger" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_list"
+        android:shortcutId="shopping_list"
+        android:shortcutLongLabel="@string/shortcut_shopping_list_long"
+        android:shortcutShortLabel="@string/shortcut_shopping_list_short">
+        <intent
+            android:action="dev.groceryledger.action.OPEN_SHOPPING_LIST"
+            android:targetClass="dev.groceryledger.MainActivity"
+            android:targetPackage="dev.groceryledger" />
+    </shortcut>
+</shortcuts>

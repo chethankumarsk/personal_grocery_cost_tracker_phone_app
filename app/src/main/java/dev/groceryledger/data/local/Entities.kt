@@ -150,3 +150,15 @@ data class ShoppingItemEntity(
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
 )
+
+/** Learned mapping from a normalized raw bill/list item name to the user's canonical name. */
+@Entity(tableName = "item_aliases")
+data class ItemAliasEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "raw_name_normalized")
+    val rawNameNormalized: String,
+    @ColumnInfo(name = "canonical_name")
+    val canonicalName: String,
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long,
+)

@@ -157,6 +157,12 @@ class OfflineExpenseRepository(
         return catalogDao.findCategory(normalized)
     }
 
+    override suspend fun latestPriceFor(name: String): Long? {
+        val normalized = ItemNames.normalize(name)
+        if (normalized.isEmpty()) return null
+        return catalogDao.findLastPrice(normalized)
+    }
+
     override fun observePriceHistory(name: String, limit: Int): Flow<PriceHistory> {
         val displayName = name.trim()
         val normalized = ItemNames.normalize(displayName)

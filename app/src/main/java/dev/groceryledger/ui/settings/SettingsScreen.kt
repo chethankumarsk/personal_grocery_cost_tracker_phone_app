@@ -46,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -96,6 +98,8 @@ fun SettingsScreen(
     onClearGeminiKey: () -> Unit = {},
     onTestGeminiKey: () -> Unit = {},
     onScanModelChange: (GeminiScanModel) -> Unit = {},
+    learnedAliasCount: Int = 0,
+    onClearLearnedAliases: () -> Unit = {},
 ) {
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
     var renameTarget by rememberSaveable { mutableStateOf("") }
@@ -477,6 +481,36 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
+
+            Text(
+                text = stringResource(R.string.learned_names_label),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+            Text(
+                text = if (learnedAliasCount > 0) {
+                    pluralStringResource(
+                        R.plurals.learned_names_count,
+                        learnedAliasCount,
+                        learnedAliasCount,
+                    )
+                } else {
+                    stringResource(R.string.learned_names_empty)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            if (learnedAliasCount > 0) {
+                TextButton(
+                    onClick = onClearLearnedAliases,
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .testTag("settings_clear_aliases"),
+                ) {
+                    Text(stringResource(R.string.clear_learned_names))
+                }
+            }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 20.dp))
 

@@ -6,6 +6,7 @@ import androidx.room.withTransaction
 import dev.groceryledger.data.backup.CsvBackupManager
 import dev.groceryledger.data.local.GroceryDatabase
 import dev.groceryledger.data.local.OfflineExpenseRepository
+import dev.groceryledger.data.local.OfflineItemAliasRepository
 import dev.groceryledger.data.local.OfflineShoppingListRepository
 import dev.groceryledger.data.scan.BillMediaPreprocessor
 import dev.groceryledger.data.scan.GeminiBillScanner
@@ -17,6 +18,7 @@ import dev.groceryledger.data.update.ApkDownloader
 import dev.groceryledger.data.update.ApkInstaller
 import dev.groceryledger.data.update.ApkVerifier
 import dev.groceryledger.domain.repository.ExpenseRepository
+import dev.groceryledger.domain.repository.ItemAliasRepository
 import dev.groceryledger.domain.repository.SettingsRepository
 import dev.groceryledger.domain.repository.ShoppingListRepository
 import dev.groceryledger.domain.scan.BillScanner
@@ -38,6 +40,7 @@ class AppContainer(context: Context) {
             GroceryDatabase.MIGRATION_2_3,
             GroceryDatabase.MIGRATION_3_4,
             GroceryDatabase.MIGRATION_4_5,
+            GroceryDatabase.MIGRATION_5_6,
         )
         .addCallback(GroceryDatabase.CALLBACK_SEED_CATEGORIES)
         .build()
@@ -53,6 +56,10 @@ class AppContainer(context: Context) {
 
     val shoppingListRepository: ShoppingListRepository = OfflineShoppingListRepository(
         database.shoppingListDao(),
+    )
+
+    val itemAliasRepository: ItemAliasRepository = OfflineItemAliasRepository(
+        database.itemAliasDao(),
     )
 
     val shoppingListConverter: ShoppingListConverter = ShoppingListConverter(

@@ -198,6 +198,8 @@ data class ReviewedBillItem(
     val category: String = Categories.UNCATEGORIZED,
     val isSelected: Boolean = true,
     val isPossibleDuplicate: Boolean = false,
+    val rawName: String = name,
+    val matchedAliasFrom: String? = null,
 )
 
 data class ReviewedBill(
@@ -213,6 +215,13 @@ data class ReviewedBill(
 sealed interface ScanUiState {
     data object Idle : ScanUiState
     data class SourcePicker(val hasApiKey: Boolean) : ScanUiState
+    data class QuickList(
+        val text: String = "",
+        val hasApiKey: Boolean = false,
+        val isParsingAi: Boolean = false,
+        val errorRes: Int? = null,
+        val errorDetail: String? = null,
+    ) : ScanUiState
     data class CameraBatch(val capturedCount: Int) : ScanUiState
     data class Scanning(val current: Int, val total: Int) : ScanUiState
     data class Review(
