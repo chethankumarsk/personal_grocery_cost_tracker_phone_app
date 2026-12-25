@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.1 — 25 December 2026
+
+### Auto-Parse After Gemini Live Voice Dictation
+- **Automatic AI parsing on stop.** Using **Speak with Gemini Live** in **Quick list / Voice** now automatically calls **Parse with AI** and opens **Review** as soon as transcription finishes (on tapping **Stop & parse with AI**, the 9-minute safety auto-stop, or a normal server close while listening) whenever a non-blank transcript was captured. Stopping with blank text, cancelling while connecting, or dismissing the screen skips parsing cleanly.
+- **Preserves transcript on AI parse failure.** If AI parsing fails (rate limit, network blip, etc.), Quick list stays open with your dictated/typed text intact and shows an inline error so you can edit, retry **Parse with AI**, or tap **Review items** offline without re-speaking.
+- **Tests, lint & size.** Expands `BillScanUiTest` (+1 test covering blank stop, auto-parse into Review, and transcript preservation on AI parse failure) → **236 JVM tests across 35 suites (34 test files)** (0 failures); `lintDebug` reports **0 errors (29 warnings)**; signed R8 release APK is **~1.95 MB**.
+
 ## 1.9.0 — 24 December 2026
 
 ### Gemini Live Voice Dictation in Quick List (`gemini-transcribe-live-1`)

@@ -9,13 +9,13 @@ This is the map for LLM sessions and humans joining the project. It complements 
 - **Release process:** [`docs/RELEASING.md`](RELEASING.md)
 - **Price history design:** [`docs/PRICE_HISTORY_DESIGN.md`](PRICE_HISTORY_DESIGN.md) (implemented)
 
-Last updated: 24 December 2026.
+Last updated: 25 December 2026.
 
-Last published release: **1.9.0** (versionCode 17), Room schema **v6**:
-- **Quick-list / Voice multi-item entry** (`QuickListParser` offline parser + opt-in **Speak with Gemini Live** dictation powered by `gemini-transcribe-live-1` over `v1beta` `BidiGenerateContent` WebSocket in `SMART` mode + optional Gemini `extractFromText` into `BillScanScreen` Review; offline typing/keyboard mic works without an API key).
+Last published release: **1.9.1** (versionCode 18), Room schema **v6**:
+- **Quick-list / Voice multi-item entry** (`QuickListParser` offline parser + opt-in **Speak with Gemini Live** dictation powered by `gemini-transcribe-live-1` over `v1beta` `BidiGenerateContent` WebSocket in `SMART` mode that automatically runs **Parse with AI** on stop, preserving text inline on AI error + optional manual Gemini `extractFromText` into `BillScanScreen` Review; offline typing/keyboard mic works without an API key).
 - **Learned item aliases, Review bulk helpers & Retry** (additive `MIGRATION_5_6`, `item_aliases` table, `ItemAliasRepository` / `OfflineItemAliasRepository`, alias rewrite + catalog category inheritance in `BillScanNormalizer`, automatic alias learning on save, Settings count & **Clear learned names**, Review **Select all / Unselect all** & bulk **Set category**, and **Try again** on failed scans).
 - **Widget Scan bill, static launcher shortcuts & shopping-list prices** (`GroceryWidgetProvider` **Scan bill** button, `res/xml/shortcuts.xml` **Scan bill / Add item / Shopping list** via `MainActivity` → `GroceryLedgerApp`, and `ExpenseRepository.latestPriceFor` auto-fill on add/check-off with muted `"Tap to add price"` hint and checked priced count + total on **Add checked**).
-- Verified with **235 JVM tests / 35 suites (34 test files)**, **11 instrumentation tests**, **10 AVD black-box tests (3 suites)**, `lintDebug` **0 errors (29 warnings)**, and signed R8 release APK **~1.95 MB**.
+- Verified with **236 JVM tests / 35 suites (34 test files)**, **11 instrumentation tests**, **10 AVD black-box tests (3 suites)**, `lintDebug` **0 errors (29 warnings)**, and signed R8 release APK **~1.95 MB**.
 
 ## How to use it in a new session
 
@@ -113,13 +113,13 @@ flowchart TD
 | UI architecture: coordinators, typed `AppScreen`, `testTagsAsResourceId` | Done | `ui/UpdateCoordinator.kt`, `BackupCoordinator.kt`, `GroceryLedgerApp.kt` |
 | Manual GitHub Releases update check (HTTPS + trusted GitHub hosts) | Done | `data/update/`, `ui/settings/` |
 | In-app download, progress fallback, startup cleanup, strict signing check | Done | `data/update/ApkDownloader.kt`, `ApkVerifier.kt`, `ApkInstaller.kt` |
-| Signed R8-shrunk release build (~1.95 MB 1.9.0) | Done | `app/build.gradle.kts`, `app/proguard-rules.pro` |
+| Signed R8-shrunk release build (~1.95 MB 1.9.1) | Done | `app/build.gradle.kts`, `app/proguard-rules.pro` |
 | Bill & Blinkit order scanner *(opt-in)* | Done | `domain/scan/`, `data/scan/`, `ui/scan/`, `ScanCoordinator.kt`, `MainActivity.kt` |
 | Quick-list / Voice multi-item entry (+ Gemini Live voice) | Done | `domain/scan/QuickListParser.kt`, `domain/scan/LiveTranscriber.kt`, `data/scan/GeminiLiveTranscriber.kt`, `data/scan/GeminiBillScanner.kt`, `ui/scan/BillScanScreen.kt` |
 | Learned item aliases, Review bulk helpers & Retry | Done | `data/local/OfflineItemAliasRepository.kt`, `domain/scan/BillScanNormalizer.kt`, `ui/scan/BillReviewComponents.kt`, `ui/settings/` |
 | Share Sheet bill import (`ACTION_SEND`/`SEND_MULTIPLE`) | Done | `AndroidManifest.xml`, `MainActivity.kt`, `GroceryLedgerApp.kt` |
 | GitHub Actions CI (`testDebugUnitTest` + `lintDebug` on `main`) | Done | `.github/workflows/ci.yml` |
-| Unit, Room v6, CSV, scan, live-voice, alias, quick-list, update/download, widget, shortcut, and Compose/Robolectric tests | Done (235 JVM / 35 suites (34 files) + 11 androidTest + 10 AVD) | `app/src/test/`, `app/src/androidTest/` |
+| Unit, Room v6, CSV, scan, live-voice, alias, quick-list, update/download, widget, shortcut, and Compose/Robolectric tests | Done (236 JVM / 35 suites (34 files) + 11 androidTest + 10 AVD) | `app/src/test/`, `app/src/androidTest/` |
 | Lint / build | Done — 0 lint errors (29 warnings) | `./gradlew lintDebug` |
 | Physical-device visual/performance QA | Pending | Needs a real phone |
 | Automatic update checks | Deferred | Decision needed on privacy/UX |
@@ -197,7 +197,7 @@ Settings “Check for updates” → `UpdateCoordinator` → `GitHubUpdateChecke
 - Repository: <https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app>
 - Releases: <https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app/releases>
 - Update API: `https://api.github.com/repos/chethankumarsk/personal_grocery_cost_tracker_phone_app/releases/latest`
-- Latest published release: **`v1.9.0`** (versionCode 17), with signed APK asset and `.sha256` file on GitHub Releases (authoritative checksum).
+- Latest published release: **`v1.9.1`** (versionCode 18), with signed APK asset and `.sha256` file on GitHub Releases (authoritative checksum).
 - GitHub Releases is preferred over raw Git tags because it provides release notes, a stable latest release, a signed APK asset, and a SHA-256 digest for verification.
 
 ## Maintaining the graph

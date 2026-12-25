@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-24",
+  "generated": "2026-12-25",
   "project": {
     "name": "Grocery Ledger",
     "package": "dev.groceryledger",
-    "version": "1.9.0",
-    "version_code": 17,
-    "status": "1.9.0 published (Room v6: Gemini Live voice dictation via gemini-transcribe-live-1 in Quick list, item_aliases, quick-list/voice multi-item entry, review bulk helpers + retry, widget Scan bill, launcher shortcuts, and shopping-list auto-filled catalog prices); physical-device QA pending",
+    "version": "1.9.1",
+    "version_code": 18,
+    "status": "1.9.1 published (Room v6: Gemini Live voice dictation via gemini-transcribe-live-1 with automatic AI parse on stop in Quick list, item_aliases, quick-list/voice multi-item entry, review bulk helpers + retry, widget Scan bill, launcher shortcuts, and shopping-list auto-filled catalog prices); physical-device QA pending",
     "repository": "https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app",
     "min_sdk": 26,
     "target_sdk": 36,
@@ -18,7 +18,7 @@
       "DataStore",
       "Coroutines"
     ],
-    "last_verified": "235 JVM tests (35 suites / 34 files, incl. GeminiLiveTranscriberTest) + 11 instrumentation (incl. 5->6 and 1->6 migrations) + 10 AVD tests (3 suites), lint 0 errors (29 warnings), R8 release APK ~1.95 MB, CI active"
+    "last_verified": "236 JVM tests (35 suites / 34 files, incl. GeminiLiveTranscriberTest) + 11 instrumentation (incl. 5->6 and 1->6 migrations) + 10 AVD tests (3 suites), lint 0 errors (29 warnings), R8 release APK ~1.95 MB, CI active"
   },
   "read_order": [
     "AGENTS.md",
@@ -457,7 +457,7 @@
       "label": "JVM and instrumentation test suite",
       "status": "done",
       "path": "app/src/test + app/src/androidTest",
-      "summary": "235 JVM tests (35 suites / 34 files, incl. GeminiLiveTranscriberTest, QuickListParserTest & ItemAliasRepositoryTest) + 11 instrumentation (migrations 1->2..5->6, 1->5, 1->6 + ApkVerifierTest)."
+      "summary": "236 JVM tests (35 suites / 34 files, incl. GeminiLiveTranscriberTest, QuickListParserTest & ItemAliasRepositoryTest) + 11 instrumentation (migrations 1->2..5->6, 1->5, 1->6 + ApkVerifierTest)."
     },
     {
       "id": "doc.price-history-design",
@@ -523,7 +523,7 @@
       "label": "GitHub Releases API/page",
       "status": "done",
       "path": "https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app/releases",
-      "summary": "Update source. Latest published release is v1.9.0 (versionCode 17) with signed APK asset and .sha256."
+      "summary": "Update source. Latest published release is v1.9.1 (versionCode 18) with signed APK asset and .sha256."
     },
     {
       "id": "status.v1",

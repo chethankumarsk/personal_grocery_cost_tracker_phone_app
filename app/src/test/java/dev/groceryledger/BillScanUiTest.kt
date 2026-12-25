@@ -37,8 +37,15 @@ import dev.groceryledger.domain.repository.ExpenseRepository
 import dev.groceryledger.domain.repository.ItemAliasRepository
 import dev.groceryledger.domain.repository.NewExpense
 import dev.groceryledger.domain.repository.SettingsRepository
+import dev.groceryledger.domain.scan.ApiKeyCheckResult
 import dev.groceryledger.domain.scan.BillDateStatus
+import dev.groceryledger.domain.scan.BillMediaPayload
+import dev.groceryledger.domain.scan.BillScanContext
 import dev.groceryledger.domain.scan.BillScanFailure
+import dev.groceryledger.domain.scan.BillScanResult
+import dev.groceryledger.domain.scan.BillScanner
+import dev.groceryledger.domain.scan.ExtractedBill
+import dev.groceryledger.domain.scan.ExtractedBillItem
 import dev.groceryledger.domain.scan.LiveTranscriber
 import dev.groceryledger.domain.scan.LiveTranscriptionConfig
 import dev.groceryledger.domain.scan.LiveTranscriptionEvent
@@ -435,7 +442,7 @@ class BillScanUiTest {
             assertEquals(listOf("Amul Milk"), fakeTranscriber.configs[0].customVocabulary)
             assertNull(fakeTranscriber.configs[0].sourceText)
             assertEquals(VoiceCaptureState.LISTENING, (coordinator.scanState.value as ScanUiState.QuickList).voiceState)
-            rule.onNodeWithText("Stop listening").assertIsDisplayed()
+            rule.onNodeWithText("Stop & parse with AI").assertIsDisplayed()
             rule.onNodeWithTag("quick_list_input").assertIsNotEnabled()
             rule.onNodeWithTag("quick_list_parse_offline").assertIsNotEnabled()
             rule.onNodeWithTag("quick_list_parse_ai").assertIsNotEnabled()
@@ -492,6 +499,110 @@ class BillScanUiTest {
             assertEquals("Milk 60, onions 1 kg 45", afterError.text)
             rule.onNodeWithTag("quick_list_error").assertIsDisplayed()
             rule.onNodeWithText("Gemini rate limit reached. Try again in a moment.").assertIsDisplayed()
+        } finally {
+            coordinator.clear()
+            scope.cancel()
+            tempKeyFile.delete()
+        }
+    }
+
+    @Test
+    fun quickListLiveVoiceAutoParsesWithAiOnStopAndPreservesTextOnAiFailure() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+
+        val tempKeyFile = File(app.cacheDir, "test_live_voice_autoparse_key.enc").apply { delete() }
+        val keyStore = GeminiKeyStore(tempKeyFile, PassThroughKeyCipher).apply {
+            assertTrue(saveKey("AIzaSyTestLiveVoiceKey12345"))
+        }
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val fakeTranscriber = FakeLiveTranscriber()
+        val fakeAudioCapture = FakeVoiceAudioCapture()
+        val fakeScanner = FakeBillScanner()
+        val coordinator = ScanCoordinator(
+            scope = scope,
+            expenseRepository = FakeExpenseRepository(categories = sampleCategories),
+            settingsRepository = FakeSettingsRepository(),
+            dateProvider = { today },
+            geminiKeyStore = keyStore,
+            billMediaPreprocessor = null,
+            billScanner = fakeScanner,
+            onEvent = {},
+            liveTranscriber = fakeTranscriber,
+            voiceAudioCapture = fakeAudioCapture,
+        )
+
+        try {
+            coordinator.openQuickList()
+            renderCoordinator(coordinator)
+
+            // 1. Stopping with blank transcript does not call AI
+            rule.onNodeWithTag("quick_list_voice_button").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithTag("quick_list_voice_button").performClick()
+            fakeTranscriber.sessions[0].endStreamGate.complete(Unit)
+            rule.waitForIdle()
+
+            assertTrue(fakeScanner.extractedTexts.isEmpty())
+            val afterBlank = coordinator.scanState.value as ScanUiState.QuickList
+            assertEquals(VoiceCaptureState.IDLE, afterBlank.voiceState)
+            assertNull(afterBlank.errorRes)
+
+            // 2. Stopping with transcript automatically parses with AI into Review
+            fakeScanner.nextResult = BillScanResult.Success(
+                ExtractedBill(
+                    storeName = "",
+                    date = today,
+                    dateStatus = BillDateStatus.DEFAULTED_TODAY,
+                    printedTotalPaise = null,
+                    ignoredFeesNote = "",
+                    items = listOf(
+                        ExtractedBillItem(
+                            name = "Amul Milk",
+                            amountPaise = 6_000L,
+                            quantityMilli = 1_000L,
+                            unit = "L",
+                            category = "Dairy & Eggs",
+                            rawName = "milk",
+                        ),
+                    ),
+                ),
+            )
+            rule.onNodeWithTag("quick_list_voice_button").performClick()
+            rule.waitForIdle()
+            fakeTranscriber.emit(1, LiveTranscriptionEvent.Final("milk one litre sixty rupees"))
+            rule.waitForIdle()
+            rule.onNodeWithTag("quick_list_voice_button").performClick()
+            fakeTranscriber.sessions[1].endStreamGate.complete(Unit)
+            rule.waitForIdle()
+
+            assertEquals(listOf("milk one litre sixty rupees"), fakeScanner.extractedTexts)
+            val review = coordinator.scanState.value as ScanUiState.Review
+            assertEquals("Amul Milk", review.bills.single().items.single().name)
+            assertEquals(6_000L, review.bills.single().items.single().amountPaise)
+
+            // 3. If auto-parse AI call fails, QuickList stays open with transcript preserved + inline error
+            coordinator.openQuickList()
+            fakeScanner.nextResult = BillScanResult.Failure(BillScanFailure.RATE_LIMITED, "HTTP 429")
+            rule.waitForIdle()
+            rule.onNodeWithTag("quick_list_voice_button").performClick()
+            rule.waitForIdle()
+            fakeTranscriber.emit(2, LiveTranscriptionEvent.Final("tomatoes half kg 30"))
+            rule.waitForIdle()
+            fakeTranscriber.emit(2, LiveTranscriptionEvent.Closed)
+            rule.waitForIdle()
+
+            assertEquals(
+                listOf("milk one litre sixty rupees", "tomatoes half kg 30"),
+                fakeScanner.extractedTexts,
+            )
+            val afterAiFailure = coordinator.scanState.value as ScanUiState.QuickList
+            assertEquals(VoiceCaptureState.IDLE, afterAiFailure.voiceState)
+            assertEquals("tomatoes half kg 30", afterAiFailure.text)
+            assertEquals(R.string.scan_error_rate_limited, afterAiFailure.errorRes)
+            rule.onNodeWithTag("quick_list_error").assertIsDisplayed()
+            rule.onNodeWithTag("quick_list_parse_offline").assertIsEnabled()
         } finally {
             coordinator.clear()
             scope.cancel()
@@ -783,6 +894,27 @@ class BillScanUiTest {
     private object PassThroughKeyCipher : KeyCipher {
         override fun encrypt(plaintext: ByteArray): ByteArray = plaintext.copyOf()
         override fun decrypt(ciphertext: ByteArray): ByteArray = ciphertext.copyOf()
+    }
+
+    private class FakeBillScanner : BillScanner {
+        val extractedTexts = mutableListOf<String>()
+        var nextResult: BillScanResult = BillScanResult.Failure(BillScanFailure.EMPTY_BILL)
+
+        override suspend fun extractBill(
+            media: BillMediaPayload,
+            context: BillScanContext,
+        ): BillScanResult = nextResult
+
+        override suspend fun extractFromText(
+            text: String,
+            context: BillScanContext,
+        ): BillScanResult {
+            extractedTexts += text
+            return nextResult
+        }
+
+        override suspend fun validateApiKey(apiKey: String): ApiKeyCheckResult =
+            ApiKeyCheckResult.Valid
     }
 
     private class FakeLiveSession : LiveTranscriptionSession {

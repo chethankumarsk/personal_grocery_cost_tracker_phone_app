@@ -3,7 +3,7 @@
 A small, offline-first Android app for tracking grocery spending in INR. The home screen is a calendar; each day holds item entries, and the selected day shows day, week, and month totals. Item names autocomplete from previous purchases, including the last price paid.
 
 - **Package:** `dev.groceryledger`
-- **Version:** 1.9.0 (versionCode 17)
+- **Version:** 1.9.1 (versionCode 18)
 - **Platform:** Android 8.0+ (minSdk 26), compile/target SDK 36
 - **UI:** Kotlin + Jetpack Compose + Material 3
 - **Storage:** Room (schema v6) + DataStore, entirely on-device
@@ -13,11 +13,11 @@ A small, offline-first Android app for tracking grocery spending in INR. The hom
 
 ## Status
 
-The v1 feature set, categories with Settings management, category filtering, clickable monthly category totals with percentage share, recent-item chips, per-item price history (Total / per-unit mode and axis labels), global item search, an optional monthly budget, optional quantity/unit pricing, an editable shopping list with autocomplete and auto-filled last paid prices, a home-screen widget with Add item and Scan bill buttons, static launcher shortcuts, an opt-in **Bill & Blinkit Order Scanner**, offline **Quick-list / Voice** multi-item entry with opt-in **Speak with Gemini Live** dictation, and **learned item aliases** are implemented in 1.9.0 (see [CHANGELOG.md](CHANGELOG.md)). 235 JVM tests across 35 suites (34 test files), 11 instrumentation tests, and 10 black-box emulator tests across 3 suites pass, lint reports 0 errors (29 warnings), CI runs tests and lint on push/PR to `main`, and the signed R8-shrunk release APK builds (~1.95 MB). Manual QA on a physical phone is still recommended before daily use.
+The v1 feature set, categories with Settings management, category filtering, clickable monthly category totals with percentage share, recent-item chips, per-item price history (Total / per-unit mode and axis labels), global item search, an optional monthly budget, optional quantity/unit pricing, an editable shopping list with autocomplete and auto-filled last paid prices, a home-screen widget with Add item and Scan bill buttons, static launcher shortcuts, an opt-in **Bill & Blinkit Order Scanner**, offline **Quick-list / Voice** multi-item entry with opt-in **Speak with Gemini Live** dictation (auto-parsing with AI on stop), and **learned item aliases** are implemented in 1.9.1 (see [CHANGELOG.md](CHANGELOG.md)). 236 JVM tests across 35 suites (34 test files), 11 instrumentation tests, and 10 black-box emulator tests across 3 suites pass, lint reports 0 errors (29 warnings), CI runs tests and lint on push/PR to `main`, and the signed R8-shrunk release APK builds (~1.95 MB). Manual QA on a physical phone is still recommended before daily use.
 
-**New in 1.9.0:**
+**New in 1.9.1 / 1.9.0:**
 
-- **Speak with Gemini Live (`gemini-transcribe-live-1`)** — opt-in, in-app live voice dictation inside **Quick list / Voice** over `v1beta` `BidiGenerateContent` WebSocket in `SMART` mode with zero new Gradle dependencies, automatic catalog `customVocabulary` biasing (up to 100 items), `sourceText` draft seeding, live **Hearing…** interim preview, 9-minute graceful auto-stop, and in-RAM 16 kHz PCM capture (`RECORD_AUDIO` requested only on tap; offline Quick-list typing and keyboard mic still work without an API key).
+- **Speak with Gemini Live (`gemini-transcribe-live-1`) with auto-parse** — opt-in, in-app live voice dictation inside **Quick list / Voice** over `v1beta` `BidiGenerateContent` WebSocket in `SMART` mode with zero new Gradle dependencies, automatic catalog `customVocabulary` biasing (up to 100 items), `sourceText` draft seeding, live **Hearing…** interim preview, 9-minute graceful auto-stop, in-RAM 16 kHz PCM capture (`RECORD_AUDIO` requested only on tap; offline Quick-list typing and keyboard mic still work without an API key), automatic **Parse with AI** straight into **Review** when dictation stops, and inline error recovery that preserves dictated text if AI parsing fails.
 
 **Also from 1.8.0 (Room schema v6):**
 
@@ -117,7 +117,7 @@ Outputs:
 
 - Debug: `app/build/outputs/apk/debug/app-debug.apk` (package suffix `.debug`, so it can coexist with release builds).
 - Release: `app/build/outputs/apk/release/app-release.apk` (package `dev.groceryledger`; R8 minification and resource shrinking enabled, ~1.95 MB).
-- A convenient signed copy of the published 1.9.0 release (R8-shrunk, ~1.95 MB) is also placed at `dist/GroceryLedger-1.9.0-release.apk`, with its checksum in `dist/README.txt` and `dist/GroceryLedger-1.9.0-release.apk.sha256`.
+- A convenient signed copy of the published 1.9.1 release (R8-shrunk, ~1.95 MB) is also placed at `dist/GroceryLedger-1.9.1-release.apk`, with its checksum in `dist/README.txt` and `dist/GroceryLedger-1.9.1-release.apk.sha256`.
 
 Install on a connected phone with USB debugging:
 
@@ -144,19 +144,19 @@ Download only from this repository’s **Releases** page, never from a mirror, f
 PowerShell:
 
 ```powershell
-Get-FileHash .\GroceryLedger-1.9.0-release.apk -Algorithm SHA256
+Get-FileHash .\GroceryLedger-1.9.1-release.apk -Algorithm SHA256
 ```
 
 Linux/macOS:
 
 ```bash
-sha256sum -c GroceryLedger-1.9.0-release.apk.sha256
+sha256sum -c GroceryLedger-1.9.1-release.apk.sha256
 ```
 
 Verify the signing certificate (the path to `apksigner` depends on your Android SDK):
 
 ```powershell
-apksigner verify --print-certs .\GroceryLedger-1.9.0-release.apk
+apksigner verify --print-certs .\GroceryLedger-1.9.1-release.apk
 ```
 
 The signing certificate SHA-256 is stable across releases:
@@ -167,7 +167,7 @@ The signing certificate SHA-256 is stable across releases:
 
 Use the `.sha256` file attached to the release you downloaded; it is the authoritative checksum for that APK. Rebuilding the same version can change the APK hash, so do not compare against a hash copied from the README or release notes of another build.
 
-The package must be `dev.groceryledger` with versionCode `17` and versionName `1.9.0`. If the hash or certificate does not match, stop and re-download from the Releases page.
+The package must be `dev.groceryledger` with versionCode `18` and versionName `1.9.1`. If the hash or certificate does not match, stop and re-download from the Releases page.
 
 ### If Play Protect warns or blocks the install
 
@@ -201,13 +201,13 @@ Debug APKs use `dev.groceryledger.debug` and a debug key; they are for developme
 The app can check for updates from **Settings → Check for updates**.
 
 - Source: the public repository's GitHub Releases (`releases/latest`), not raw Git tags.
-- A release tag must look like `v1.9.0`; the app compares it numerically with its installed version.
+- A release tag must look like `v1.9.1`; the app compares it numerically with its installed version.
 - The dialog shows the latest version and release notes, with two choices:
   - **Download and install** downloads the APK asset into the app cache, verifies its size and GitHub's SHA-256 digest (when present), then verifies the package name, a higher `versionCode`, and that it is signed with the same key as the installed app. Android's package installer then shows its own confirmation. The first time, Android asks you to allow installs from Grocery Ledger.
   - **Open release page** is the previous browser flow: open the GitHub release and install the signed APK yourself. It remains available when a release has no APK asset or the in-app path fails.
 - The app never installs silently and never updates itself in the background.
 - Checks are manual only. No background polling and no analytics.
-- The latest published release is `v1.9.0`. Older builds must be updated manually once; from 1.4.0 or later, **Download and install** works end to end.
+- The latest published release is `v1.9.1`. Older builds must be updated manually once; from 1.4.0 or later, **Download and install** works end to end.
 - Publish the APK as a GitHub release asset; GitHub supplies the SHA-256 digest used for verification. See [docs/RELEASING.md](docs/RELEASING.md).
 
 The app requests `INTERNET` for the update check/download and `REQUEST_INSTALL_PACKAGES` solely so the in-app path can hand a verified APK to Android's installer.
@@ -246,7 +246,7 @@ Instrumented tests (Room migration + APK verifier) need a connected device or em
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
-Coverage includes **235 JVM tests across 35 suites (34 test files)**, **11 instrumentation tests**, and **10 black-box emulator tests across 3 suites**:
+Coverage includes **236 JVM tests across 35 suites (34 test files)**, **11 instrumentation tests**, and **10 black-box emulator tests across 3 suites**:
 
 - INR parsing, Indian digit grouping, negative formatting, compact cell formatting (`₹1L` / `₹1Cr` rollover).
 - Week/month boundaries, including month/year-crossing weeks.

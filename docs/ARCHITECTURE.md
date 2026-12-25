@@ -123,7 +123,7 @@ format_version,entry_uid,date,item,amount_inr,category,quantity,unit
 
 - **Source:** GitHub Releases (`/releases/latest`) for the public repository.
 - **Trigger:** only the **Check for updates** button in Settings. No polling or background work.
-- **Comparison:** numeric semver of the release tag (`v1.9.0`) against `BuildConfig.VERSION_NAME`; build/pre-release suffixes are ignored and `versionCode` is not available from GitHub.
+- **Comparison:** numeric semver of the release tag (`v1.9.1`) against `BuildConfig.VERSION_NAME`; build/pre-release suffixes are ignored and `versionCode` is not available from GitHub.
 - **Result:** update available with release notes, up to date, no releases, or a friendly failure (offline, rate limit, server, malformed response).
 - **In-app install:** `ApkDownloader` streams the APK asset (HTTPS, trusted GitHub hosts only) to `cache/updates/update.apk` through a `.part` file, enforcing a 100 MB cap, falling back to `expectedSizeBytes` for progress, cleaning up target files on copy failure, and verifying GitHub's size and SHA-256 `digest` when present. Stale cached updates are cleaned up on app startup via a daemon thread. `ApkVerifier` checks the package name, a higher `versionCode`, and the signing certificate (null-safe API 28+ checks, API 33+ `PackageInfoFlags.of`, strict rotation/multi-signer validation). `ApkInstaller` exposes the verified file through a cache-scoped `FileProvider` and opens Android's package installer; `REQUEST_INSTALL_PACKAGES` is only used for that handoff.
 - **Fallback:** **Open release page** opens GitHub in the browser and keeps the previous manual install path.
@@ -137,7 +137,7 @@ format_version,entry_uid,date,item,amount_inr,category,quantity,unit
 
 ## Build, shrinking, and CI
 
-- Release builds enable R8 minification and resource shrinking (`app/build.gradle.kts`, ProGuard keep rule for `GroceryWidgetProvider` in `app/proguard-rules.pro`). 1.9.0 `app-release.apk` is **~1.95 MB** (down from ~7.80 MB; zero new Gradle dependencies, 0 R8 missing-class warnings).
+- Release builds enable R8 minification and resource shrinking (`app/build.gradle.kts`, ProGuard keep rule for `GroceryWidgetProvider` in `app/proguard-rules.pro`). 1.9.1 `app-release.apk` is **~1.95 MB** (down from ~7.80 MB; zero new Gradle dependencies, 0 R8 missing-class warnings).
 - GitHub Actions CI (`.github/workflows/ci.yml`) runs `:app:testDebugUnitTest` and `:app:lintDebug` on push and pull requests to `main`.
 
 ## Testing
@@ -152,7 +152,7 @@ JVM tests use JUnit 4 + Robolectric:
 - APK download tests (size/checksum/progress fallback/cancellation/copy cleanup) against a local HTTP server.
 - Widget provider tests and Compose/Robolectric UI tests for activity launch (and Settings AI scan section/key dialog), calendar & month swipe (and Scan bill FAB), bill scan & review flows (`BillScanUiTest`), item search, category breakdown & filter, budget dialog, settings, add/edit sheet & refocus, price history Total/per-unit mode & axis labels, editable shopping list & autocomplete, and large-font layouts.
 
-In the current tree, there are **235 JVM tests across 35 suites (34 test files)** (including `GeminiLiveTranscriberTest`, `QuickListParserTest`, `ItemAliasRepositoryTest`, plus expanded live-voice, bill-scan, alias, bulk-review, quick-list, widget, shortcut, and shopping-price tests), **11 instrumentation tests** (`GroceryDatabaseMigrationTest` covering `1→2`, `2→3`, `3→4`, `4→5`, `5→6`, `1→5`, and chained `1→6`, plus `ApkVerifierTest`), and **10 black-box AVD tests across 3 suites** in `grocery_ledger_avd_aehd_automation`, with lint reporting **0 errors (29 warnings)**. Physical-device performance and visual checks are still pending.
+In the current tree, there are **236 JVM tests across 35 suites (34 test files)** (including `GeminiLiveTranscriberTest`, `QuickListParserTest`, `ItemAliasRepositoryTest`, plus expanded live-voice, bill-scan, alias, bulk-review, quick-list, widget, shortcut, and shopping-price tests), **11 instrumentation tests** (`GroceryDatabaseMigrationTest` covering `1→2`, `2→3`, `3→4`, `4→5`, `5→6`, `1→5`, and chained `1→6`, plus `ApkVerifierTest`), and **10 black-box AVD tests across 3 suites** in `grocery_ledger_avd_aehd_automation`, with lint reporting **0 errors (29 warnings)**. Physical-device performance and visual checks are still pending.
 
 ## Update path
 

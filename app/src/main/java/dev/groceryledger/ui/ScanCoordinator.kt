@@ -237,25 +237,17 @@ class ScanCoordinator(
                             state
                         }
                     }
+                    var endedCleanly = false
                     try {
                         started.endAudioStream()
+                        endedCleanly = true
                     } catch (cancellation: CancellationException) {
                         started.close()
                         throw cancellation
                     } catch (_: Exception) {
                         started.close()
                     } finally {
-                        activeVoiceToken.compareAndSet(token, token + 1L)
-                        _scanState.update { state ->
-                            if (state is ScanUiState.QuickList) {
-                                state.copy(
-                                    voiceState = VoiceCaptureState.IDLE,
-                                    interimTranscript = "",
-                                )
-                            } else {
-                                state
-                            }
-                        }
+                        finishVoiceSession(token, autoParse = endedCleanly)
                     }
                 }
             } catch (cancellation: CancellationException) {
@@ -339,17 +331,7 @@ class ScanCoordinator(
         activeVoiceSession = null
 
         if (session == null) {
-            activeVoiceToken.compareAndSet(token, token + 1L)
-            _scanState.update { state ->
-                if (state is ScanUiState.QuickList) {
-                    state.copy(
-                        voiceState = VoiceCaptureState.IDLE,
-                        interimTranscript = "",
-                    )
-                } else {
-                    state
-                }
-            }
+            finishVoiceSession(token, autoParse = false)
             return
         }
 
@@ -362,28 +344,20 @@ class ScanCoordinator(
         }
 
         voiceStopJob = scope.launch {
+            var endedCleanly = false
             try {
                 session.endAudioStream()
+                endedCleanly = true
             } catch (cancellation: CancellationException) {
                 session.close()
                 throw cancellation
             } catch (_: Exception) {
                 session.close()
             } finally {
-                activeVoiceToken.compareAndSet(token, token + 1L)
-                _scanState.update { state ->
-                    if (state is ScanUiState.QuickList) {
-                        state.copy(
-                            voiceState = VoiceCaptureState.IDLE,
-                            interimTranscript = "",
-                        )
-                    } else {
-                        state
-                    }
-                }
                 if (voiceStopJob === currentCoroutineContext()[Job]) {
                     voiceStopJob = null
                 }
+                finishVoiceSession(token, autoParse = endedCleanly)
             }
         }
     }
@@ -523,24 +497,28 @@ class ScanCoordinator(
                         }
                     }
                     is BillScanResult.Failure -> {
-                        _scanState.value = ScanUiState.Failed(
-                            reason = result.reason,
-                            detail = result.detail,
+                        _scanState.value = ScanUiState.QuickList(
+                            text = text,
                             hasApiKey = if (result.reason == BillScanFailure.MISSING_API_KEY) {
                                 false
                             } else {
                                 hasApiKey()
                             },
+                            isParsingAi = false,
+                            errorRes = result.reason.toErrorStringRes(),
+                            errorDetail = result.detail,
                         )
                     }
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (ex: Exception) {
-                _scanState.value = ScanUiState.Failed(
-                    reason = BillScanFailure.UNREADABLE_RESPONSE,
-                    detail = ex.message,
+                _scanState.value = ScanUiState.QuickList(
+                    text = text,
                     hasApiKey = hasApiKey(),
+                    isParsingAi = false,
+                    errorRes = BillScanFailure.UNREADABLE_RESPONSE.toErrorStringRes(),
+                    errorDetail = ex.message,
                 )
             } finally {
                 if (scanJob === currentCoroutineContext()[Job]) {
@@ -1280,14 +1258,23 @@ class ScanCoordinator(
                 }
             }
             LiveTranscriptionEvent.Closed -> {
-                if (activeVoiceToken.get() == token) {
+                val current = _scanState.value
+                if (current is ScanUiState.QuickList &&
+                    current.voiceState != VoiceCaptureState.FINALIZING &&
+                    activeVoiceToken.compareAndSet(token, token + 1L)
+                ) {
+                    val wasListening = current.voiceState == VoiceCaptureState.LISTENING
                     voiceJob?.cancel()
                     voiceJob = null
                     activeVoiceSession = null
+                    var shouldAutoParse = false
                     _scanState.update { state ->
-                        if (state is ScanUiState.QuickList &&
-                            state.voiceState != VoiceCaptureState.FINALIZING
-                        ) {
+                        if (state is ScanUiState.QuickList) {
+                            shouldAutoParse = wasListening &&
+                                state.text.isNotBlank() &&
+                                state.errorRes == null &&
+                                hasApiKey() &&
+                                billScanner != null
                             state.copy(
                                 voiceState = VoiceCaptureState.IDLE,
                                 interimTranscript = "",
@@ -1296,8 +1283,34 @@ class ScanCoordinator(
                             state
                         }
                     }
+                    if (shouldAutoParse) {
+                        scope.launch { parseQuickListWithAi() }
+                    }
                 }
             }
+        }
+    }
+
+    private fun finishVoiceSession(token: Long, autoParse: Boolean) {
+        if (!activeVoiceToken.compareAndSet(token, token + 1L)) return
+        var shouldAutoParse = false
+        _scanState.update { state ->
+            if (state is ScanUiState.QuickList) {
+                shouldAutoParse = autoParse &&
+                    state.text.isNotBlank() &&
+                    state.errorRes == null &&
+                    hasApiKey() &&
+                    billScanner != null
+                state.copy(
+                    voiceState = VoiceCaptureState.IDLE,
+                    interimTranscript = "",
+                )
+            } else {
+                state
+            }
+        }
+        if (shouldAutoParse) {
+            parseQuickListWithAi()
         }
     }
 

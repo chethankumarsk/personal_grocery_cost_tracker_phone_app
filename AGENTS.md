@@ -37,7 +37,7 @@ python tools/knowledge_graph.py --status pending
 
 - App: **Grocery Ledger**
 - Package / application ID: **`dev.groceryledger`**
-- Current version: **1.9.0** / versionCode **17**
+- Current version: **1.9.1** / versionCode **18**
 - Repository: `https://github.com/chethankumarsk/personal_grocery_cost_tracker_phone_app`
 - Platform: Android 8.0+ (minSdk 26), compile/target SDK 36
 - Stack: Kotlin, Jetpack Compose, Material 3, Room, DataStore, coroutines
@@ -86,7 +86,7 @@ $env:JAVA_HOME = "C:\Users\Administrator\toolchains\jdk-21.0.12.1+1"
 
 - Debug APK: `app/build/outputs/apk/debug/app-debug.apk` (package `dev.groceryledger.debug`)
 - Release APK: `app/build/outputs/apk/release/app-release.apk` (package `dev.groceryledger`; R8 minification and resource shrinking enabled, ~1.95 MB)
-- Convenience copy: `dist/GroceryLedger-1.9.0-release.apk` (published 1.9.0 R8-shrunk release copy, ~1.95 MB)
+- Convenience copy: `dist/GroceryLedger-1.9.1-release.apk` (published 1.9.1 R8-shrunk release copy, ~1.95 MB)
 
 Use a release-signed APK for real data. Debug builds cannot be updated into release builds.
 
@@ -95,17 +95,17 @@ Use a release-signed APK for real data. Debug builds cannot be updated into rele
 - v1 feature set is implemented: calendar (month swipe, large-font dot indicator), day/week/month totals, clickable monthly category totals with % share, category filter, add/edit/delete/undo (Save & add another refocus), autocomplete + last price + recent-item chips (restoring category & quantity/unit) + per-item price history (Total / per-unit mode + axis labels) + global item search, optional monthly budget, optional quantity/unit pricing, editable shopping list with autocomplete & clear confirmation, home-screen widget, categories (including rename/delete in Settings), CSV export/import (v3, 25 MB bounded read, `"wt"` overwrite), settings, update check/in-app install (HTTPS/trusted-host validation, stale cache cleanup, strict signing check).
 - Added in 1.7.0: opt-in **Bill & Blinkit Order Scanner** (`domain/scan`, `data/scan`, `ui/scan`, `ScanCoordinator`) supporting Share Sheet (`ACTION_SEND`/`ACTION_SEND_MULTIPLE` for `image/*` & `application/pdf`), batch camera capture + multi-file picker, Gemini `POST /v1/interactions` (`store: false`, `gemini-helium` / `gemini-3.5-flash-lite`) with `GET /v1/models/gemini-helium` for manual **Test key**, Indian/ISO date parsing & future clamping, delivery/handling/surge/tip fee ignoring, Review screen with duplicate detection & atomic `addBatch` save, immediate `scan_tmp` cleanup + startup sweep, Android Keystore AES-256-GCM key storage (`gemini_key.enc`, excluded via `datastore/` backup allowlist), and Settings **Bill scanning (AI)** section.
 - Added in 1.8.0: offline **Quick-list / Voice** multi-item entry (`QuickListParser` + optional Gemini `extractFromText`), **learned item aliases** (Room schema v6 `item_aliases`, `MIGRATION_5_6`, `ItemAliasRepository` / `OfflineItemAliasRepository`, alias rewrite & category inheritance, auto-learn on save, Settings count & **Clear learned names**, cleared by **Delete all data**), Bill Review **Select all / Unselect all** & bulk **Set category**, **Try again** on failed scans, widget **Scan bill** button + static launcher shortcuts (`res/xml/shortcuts.xml`), and shopping list auto-filled last paid catalog prices (`latestPriceFor`, `"Tap to add price"`, checked count + total CTA).
-- Added in 1.9.0: opt-in in-app **Speak with Gemini Live** dictation in Quick list powered by `models/gemini-transcribe-live-1` over `v1beta` `BidiGenerateContent` WebSocket (`LiveTranscriber`, `GeminiLiveTranscriber`, `GeminiLiveTranscribeJson`, zero-dependency RFC 6455 `LiveWebSocketClient`, `AndroidVoiceAudioCapture`) in `SMART` mode with catalog `customVocabulary` (up to 100 items), `sourceText` seeding, live **Hearing…** interim card, 9-minute graceful auto-stop, and in-RAM 16 kHz PCM capture (`RECORD_AUDIO` requested only on tap; offline Quick-list typing/keyboard mic works without a key).
+- Added in 1.9.0 / 1.9.1: opt-in in-app **Speak with Gemini Live** dictation in Quick list powered by `models/gemini-transcribe-live-1` over `v1beta` `BidiGenerateContent` WebSocket (`LiveTranscriber`, `GeminiLiveTranscriber`, `GeminiLiveTranscribeJson`, zero-dependency RFC 6455 `LiveWebSocketClient`, `AndroidVoiceAudioCapture`) in `SMART` mode with catalog `customVocabulary` (up to 100 items), `sourceText` seeding, live **Hearing…** interim card, 9-minute graceful auto-stop, in-RAM 16 kHz PCM capture (`RECORD_AUDIO` requested only on tap; offline Quick-list typing/keyboard mic works without a key), automatic **Parse with AI** on transcription finish (1.9.1), and inline Quick-list error handling that preserves dictated text on AI parse failure.
 - UI architecture: `UpdateCoordinator`/`BackupCoordinator`/`ScanCoordinator` extracted from `MainViewModel`, `SettingsDialogs`/`UpdateDialogs` extracted from `SettingsScreen`, typed `AppScreen` navigation, `testTagsAsResourceId = true` on root semantics.
-- **235 JVM tests across 35 suites (34 test files)** and **11 instrumentation tests** (`GroceryDatabaseMigrationTest` covering `1→2`, `2→3`, `3→4`, `4→5`, `5→6`, `1→5`, and chained `1→6`, plus `ApkVerifierTest`) pass; lint has **0 errors (29 warnings)**.
+- **236 JVM tests across 35 suites (34 test files)** and **11 instrumentation tests** (`GroceryDatabaseMigrationTest` covering `1→2`, `2→3`, `3→4`, `4→5`, `5→6`, `1→5`, and chained `1→6`, plus `ApkVerifierTest`) pass; lint has **0 errors (29 warnings)**.
 - CI workflow `.github/workflows/ci.yml` runs `:app:testDebugUnitTest` and `:app:lintDebug` on push/PR to `main`.
-- Signed release APK builds (1.9.0 / versionCode 17) with R8 minification and resource shrinking enabled (`~1.95 MB`; zero new Gradle dependencies).
+- Signed release APK builds (1.9.1 / versionCode 18) with R8 minification and resource shrinking enabled (`~1.95 MB`; zero new Gradle dependencies).
 - Physical-device visual/performance QA is pending.
 - Emulator QA passes: AVD `gl36` (Android 16 / API 36, AEHD 2.2) runs the UiAutomator suite in
   `D:\githubProjects\grocery_ledger_avd_aehd_automation` — **10 black-box tests across 3 suites** (`AppSmokeTest`, `AddEntrySheetTest`, `FeatureFlowsTest`), including the add-entry sheet
   layout regressions and feature flows. Verified on a Nothing Phone 3a (Android 16, Nothing OS 4.1) over adb with
   Gboard; physical-device visual/accessibility QA is still outstanding.
-- GitHub release **v1.9.0** is the latest published release (signed APK, `.sha256`, release notes); the update checker finds it and 1.9.0 reports "You're up to date".
+- GitHub release **v1.9.1** is the latest published release (signed APK, `.sha256`, release notes); the update checker finds it and 1.9.1 reports "You're up to date".
 - In-app update path is implemented (download → size/digest check → package/version/signature check → Android installer) with the release page retained as fallback. Verified end to end on the emulator for 1.4.0 → 1.5.0, 1.5.0 → 1.5.1 and 1.5.1 → 1.5.2, all with data intact; the same flow is pending on a physical device.
 - GitHub computes the asset `digest` used for checksum verification; it must equal the release's `.sha256`.
 

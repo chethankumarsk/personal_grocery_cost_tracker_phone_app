@@ -300,12 +300,12 @@
     <string name="quick_list_input_placeholder">Milk 60, onions 1 kg 45, coriander 10</string>
     <string name="quick_list_voice_start">Speak with Gemini Live</string>
     <string name="quick_list_voice_connecting">Connecting live voice…</string>
-    <string name="quick_list_voice_stop">Stop listening</string>
+    <string name="quick_list_voice_stop">Stop &amp; parse with AI</string>
     <string name="quick_list_voice_finalizing">Finishing transcription…</string>
     <string name="quick_list_voice_interim_label">Hearing…</string>
     <string name="quick_list_mic_permission_denied">Microphone permission is needed for Gemini Live voice dictation.</string>
     <string name="quick_list_mic_error">Could not read from the microphone. Try again.</string>
-    <string name="quick_list_voice_hint_live">Tap Speak with Gemini Live to dictate directly, or type items separated by commas or new lines. Audio streams live and is never saved.</string>
+    <string name="quick_list_voice_hint_live">Tap Speak with Gemini Live to dictate and auto-parse with AI, or type items separated by commas or new lines. Audio streams live and is never saved.</string>
     <string name="quick_list_voice_hint_no_key">Use your keyboard mic to dictate, or type one item per line or separated by commas. Add a Gemini API key in Settings to unlock Gemini Live voice dictation.</string>
     <string name="quick_list_parse_offline">Review items</string>
     <string name="quick_list_parse_ai">Parse with AI</string>
